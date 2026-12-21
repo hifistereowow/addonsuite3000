@@ -1,0 +1,26 @@
+# Addon Suite 3000
+
+A suite of World of Warcraft addons for WoW Forever (Midnight client, interface 16001), with one hub window and minimap button for all of them.
+
+| Addon | What it does | Class |
+|---|---|---|
+| Addon Suite 3000 (`MageSuite`) | Hub window, minimap button, shared synthwave theme | All |
+| Dungeon Upgrades | Finds gear upgrades from dungeon loot and ranks dungeons | All |
+| Mage Sheep Focus | One key: focus, Polymorph, return to target; timer and alerts | Mage |
+| Mage Gems | One button conjures missing mana gems | Mage |
+| Mage Wand | Right-click a hostile monster to target it and shoot | Mage |
+| Mage Intel | Tracks Arcane Intellect / Brilliance on the group, one-click buffing | Mage |
+| Mage Scrolls | Lists and uses mage scrolls, with a bank helper | Mage |
+
+## Install
+Copy the addon folders you want into `World of Warcraft\_forever_\Interface\AddOns` and run `/reload`. Keep `MageSuite` if you want the hub window.
+
+## Commands
+`/suite`, `/du`, `/msf`, `/mg`, `/mi`, `/scrolls`
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed.
+
+## License
+GPL-3.0, see `LICENSE`. Dungeon Upgrades uses loot data extracted from the DungeonMaster addon by MalkDev (GPL-3.0).
+
+Not affiliated with or endorsed by Blizzard Entertainment.

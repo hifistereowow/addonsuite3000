@@ -1,0 +1,4 @@
+<Bindings>
+  <Binding name="CLICK MageSheepFocusButton:LeftButton" header="MAGESHEEPFOCUS" category="ADDONS"/>
+  <Binding name="CLICK MageSheepResheepButton:LeftButton" category="ADDONS"/>
+</Bindings>

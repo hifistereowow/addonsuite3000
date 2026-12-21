@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: Mage Sheep Focus
+## Notes: One key: focus your target, Polymorph it, return to your previous target. Resisted? Press again to re-sheep the focus.
+## Version: 2.1
+## OptionalDeps: MageSuite
+## SavedVariables: MageSheepFocusDB
+MageSheepFocus.lua

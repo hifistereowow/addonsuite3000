@@ -1,0 +1,25 @@
+# Game data: contains character, realm and account names. Never commit.
+WTF/
+SavedVariables/
+*.lua.bak
+*.bak
+
+# Secrets and keys
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*token*
+*secret*
+*password*
+*credentials*
+.pypirc
+.netrc
+
+# Packages and OS/editor files
+*.zip
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

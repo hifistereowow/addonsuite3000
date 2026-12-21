@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: Addon Suite 3000
+## Notes: One window and one minimap button for all your addons: open them, change their settings, see their commands.
+## Version: 1.7
+## SavedVariables: MageSuiteDB
+Theme.lua
+MageSuite.lua
