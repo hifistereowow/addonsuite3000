@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 VF = os.path.join(ROOT, "versions.json")
 BUNDLE_ZIP = "AddonSuite3000-Bundle-v{v}.zip"   # the bundle version is part of the file name and also inside the .toc files
 REPO_ZIP = "AddonSuite3000-Repo-v{v}.zip"
-REPO_FILES = [".gitignore", ".pkgmeta", "README.md", "CHANGELOG.md", "versions.json", "release.py", "AddonSuite3000.toc"]
+REPO_FILES = [".gitignore", ".pkgmeta", "README.md", "CHANGELOG.md", "versions.json", "release.py", "AddonSuite3000.toc", "assets/readme-banner.png"]
 
 def load(): return json.load(open(VF))
 def save(v): json.dump(v, open(VF, "w"), indent=2); open(VF, "a").write("\n")

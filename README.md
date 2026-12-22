@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/readme-banner.png" alt="Addon Suite 3000" width="100%"></p>
+
 # Addon Suite 3000
 
 A suite of World of Warcraft addons for WoW Forever (Midnight client, interface 16001), with one hub window and minimap button for all of them.

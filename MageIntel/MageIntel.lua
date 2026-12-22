@@ -14,7 +14,8 @@ _G["BINDING_NAME_CLICK MageIntelButton:LeftButton"] = "Cast Intellect / Brillian
 local PREFIX = "|cff69ccf0MageIntel|r: "
 local function say(m) print(PREFIX .. tostring(m)) end
 
-local DEFAULTS = { enabled = true, sound = true, warnMin = 3, hideWhenOk = true, preferBrilliance = true, scroll = true }
+local DEFAULTS = { enabled = true, sound = true, warnMin = 3, hideWhenOk = true, preferBrilliance = true, scroll = true, groupFilter = false }
+local CONFIRM = 2.5     -- seconds a buff must stay missing before it counts (auras load late after zoning, casts and roster changes)
 local CLASS_DEFAULT = { MAGE = true, PRIEST = true, WARLOCK = true, DRUID = true, PALADIN = true, SHAMAN = true, HUNTER = true,
                         WARRIOR = false, ROGUE = false, DEATHKNIGHT = false }
 local CLASS_ORDER = { "MAGE", "PRIEST", "WARLOCK", "DRUID", "PALADIN", "SHAMAN", "HUNTER", "WARRIOR", "ROGUE" }
@@ -109,15 +110,28 @@ local function NumMembers()
   return (GetNumPartyMembers and GetNumPartyMembers() or 0) + 1
 end
 
+-- raid group filter: when on (and you are in a raid) only members of the ticked raid groups are tracked
+local function GroupAllowed(i)
+  if not Opt("groupFilter") or not GetRaidRosterInfo then return true end
+  local _, _, sub = GetRaidRosterInfo(i)
+  if not sub then return true end
+  local g = MageIntelDB and MageIntelDB.groups
+  if g and g[sub] ~= nil then return g[sub] end
+  return true
+end
+
 local function GroupUnits()
-  local list = { "player" }
+  local list = {}
   local n = NumMembers()
   if InRaidNow() then
     for i = 1, n do
-      local u = "raid" .. i
-      if not UnitIsUnit(u, "player") then list[#list + 1] = u end
+      if GroupAllowed(i) then
+        local u = "raid" .. i
+        list[#list + 1] = UnitIsUnit(u, "player") and "player" or u
+      end
     end
-  elseif n > 1 then
+  else
+    list[1] = "player"
     for i = 1, n - 1 do list[#list + 1] = "party" .. i end
   end
   return list
@@ -127,22 +141,38 @@ local state = { rows = {}, missing = {}, known = {}, alerted = {}, pending = fal
 
 local function Scan()
   wipe(state.rows); wipe(state.missing)
+  state.firstMiss = state.firstMiss or {}
+  state.unconfirmed = false
+  local now = GetTime()
+  local seen = {}
   local warn = Opt("warnMin") * 60
   local _, aiName = FirstKnown(AI_IDS)
   for _, u in ipairs(GroupUnits()) do
     if UnitExists(u) and UnitIsConnected(u) and not UnitIsDeadOrGhost(u) then
       local _, c = UnitClass(u)
       if c and UsesMana(c) then
+        local key = UnitName(u) or u
+        seen[key] = true
         local found, remain = Check(u)
-        local need = (not found) or (remain and remain > 0 and remain < warn)
         local present = UnitIsUnit(u, "player") or (UnitIsVisible(u) and true or false)      -- same area, loaded
         local inRange = present and InCastRange(u, aiName)
+        local need = false
+        if not present then
+          state.firstMiss[key] = nil                       -- cannot see them: their auras cannot be trusted, so never report them
+        elseif not found then
+          state.firstMiss[key] = state.firstMiss[key] or now
+          if now - state.firstMiss[key] >= CONFIRM then need = true else state.unconfirmed = true end
+        else
+          state.firstMiss[key] = nil
+          need = (remain and remain > 0 and remain < warn) and true or false
+        end
         local row = { unit = u, name = UnitName(u), class = c, need = need, remain = remain, range = inRange, present = present, found = found }
         state.rows[#state.rows + 1] = row
         if need then state.missing[#state.missing + 1] = row end
       end
     end
   end
+  for k in pairs(state.firstMiss) do if not seen[k] then state.firstMiss[k] = nil end end
 end
 
 ---------------------------------------------------------------- UI
@@ -280,11 +310,13 @@ local function ApplyButton()
   ui.btn:SetAttribute("macrotext", macro)
 end
 
+local Later
 local function Update()
   if not Opt("enabled") then if ui.f then ui.f:Hide() end return end
   if InCombatLockdown() then state.pending = true return end       -- other players' buffs are hidden in combat
   state.pending = false
   Scan()
+  if state.unconfirmed then Later(CONFIRM + 0.3) end              -- look again once a "missing" has had time to be real
   ApplyButton()
   -- warn once for each member who newly needs the buff
   local fresh = {}
@@ -305,7 +337,7 @@ end
 
 ---------------------------------------------------------------- events
 local timerSet
-local function Later(d)
+Later = function(d)
   if timerSet then return end
   timerSet = true
   C_Timer.After(d or 0.6, function() timerSet = false; Update() end)
@@ -368,6 +400,15 @@ function MageIntel_RegisterSuite()
     opts[#opts + 1] = { type = "toggle", label = label, get = function() return UsesMana(c) end,
       set = function(v) MageIntelDB.classes = MageIntelDB.classes or {}; MageIntelDB.classes[c] = v; Update() end }
   end
+  opts[#opts + 1] = { type = "header", label = "Raid groups" }
+  opts[#opts + 1] = { type = "toggle", label = "Only track the groups ticked below", tip = "In a raid, members of unticked groups are ignored. In a 5-man party nothing changes.",
+    get = function() return Opt("groupFilter") end, set = function(v) MageIntelDB.groupFilter = v; Update() end }
+  for i = 1, 8 do
+    opts[#opts + 1] = { type = "toggle", label = "Group " .. i,
+      get = function() local g = MageIntelDB and MageIntelDB.groups; return not (g and g[i] == false) end,
+      set = function(v) MageIntelDB.groups = MageIntelDB.groups or {}; MageIntelDB.groups[i] = v; Update() end }
+  end
+  opts[#opts + 1] = { type = "text", label = "The groups follow the raid roster. Your own group counts like any other." }
   opts[#opts + 1] = { type = "header", label = "Window" }
   opts[#opts + 1] = { type = "button", label = "Reset position", func = function()
       MageIntelDB.pos = nil
@@ -377,7 +418,7 @@ function MageIntel_RegisterSuite()
     title = "Intellect Buffs", shortTitle = "Intellect Buffs",
     icon = "Interface\\Icons\\Spell_Holy_MagicalSentry", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageIntel", "Version") or nil end)(),
     notes = "Watches Arcane Intellect and Arcane Brilliance on you and your group, skips classes that do not use mana, warns you when someone needs a rebuff and gives you one button to cast it.",
-    commands = { "/intel  (or /mi)  - status", "/mi check", "/mi list  - who is tracked", "Shift+drag the window to move it" },
+    commands = { "/intel  (or /mi)  - status", "/mi check", "/mi list  - who is tracked", "/mi groups 1 2 3  - track only these raid groups", "/mi groups all  - track every group", "/mi debug  - why someone counts as missing", "Shift+drag the window to move it" },
     options = opts,
   })
 end
@@ -393,6 +434,29 @@ SlashCmdList.MAGEINTEL = function(msg)
     for _, r in ipairs(state.rows) do
       say(("%s (%s): %s%s"):format(r.name or "?", r.class, r.found and "buffed" or "|cffff4040missing|r",
           r.remain and (" " .. math.floor(r.remain / 60 + 0.5) .. "m left") or ""))
+    end
+  elseif msg:find("^groups") then
+    local arg = msg:gsub("^groups%s*", "")
+    if arg == "all" or arg == "" then
+      MageIntelDB.groupFilter = false; say("tracking every raid group")
+    else
+      MageIntelDB.groups = {}
+      for i = 1, 8 do MageIntelDB.groups[i] = false end
+      for d in arg:gmatch("%d") do local g = tonumber(d); if g >= 1 and g <= 8 then MageIntelDB.groups[g] = true end end
+      MageIntelDB.groupFilter = true
+      local on = {}
+      for i = 1, 8 do if MageIntelDB.groups[i] then on[#on + 1] = i end end
+      say("tracking raid groups " .. table.concat(on, ", ") .. " only")
+    end
+    Update()
+  elseif msg == "debug" then
+    Scan()
+    local t = GetTime()
+    say(("in raid: %s, groups filter: %s, tracked %d"):format(tostring(InRaidNow()), tostring(Opt("groupFilter")), #state.rows))
+    for _, r in ipairs(state.rows) do
+      local fm = state.firstMiss and state.firstMiss[r.name or r.unit]
+      say(("%s (%s): buff=%s here=%s range=%s missing-for=%s counts-as-missing=%s"):format(r.name or "?", r.unit, tostring(r.found), tostring(r.present),
+          tostring(r.range), fm and (string.format("%.1fs", t - fm)) or "-", tostring(r.need)))
     end
   elseif msg == "check" then
     Update(); say(#state.missing .. " need a buff")

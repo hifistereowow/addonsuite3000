@@ -1,7 +1,12 @@
 # Addon Suite 3000 - Changelog
 
+## v2.1.0 - 2026-12-22
+- **Mage Intel 1.5, fewer false "missing" warnings**: a buff now only counts as missing after it has stayed gone for 2.5 seconds, and the addon re-checks once that time has passed. Late-loading auras after zoning, casting or a roster change no longer trigger the warning. Members who are out of sight (other zone, far away, not loaded) are never reported, because their buffs can't be read reliably. They still show as "(away)" in the list.
+- **Mage Intel 1.5, raid group filter**: new "Raid groups" section in the settings with "Only track the groups ticked below" and a tick box for each of groups 1 to 8. In a raid, members of unticked groups are ignored. Parties are unaffected. Commands: `/mi groups 1 2 3` tracks only those groups, `/mi groups all` tracks everyone.
+- **Mage Intel 1.5, diagnostics**: `/mi debug` lists every tracked member with buff status, whether they are in sight and in range, how long the buff has been missing, and whether it counts as missing.
+
 ## v2.0.1 - 2026-12-22
-- **CurseForge packaging fix**: the packager stopped with "Could not extract api versions in TOC files" because the repo had no `AddonSuite3000/AddonSuite3000.toc`. Added a small `AddonSuite3000.toc` at the repo root (a load-on-demand info entry that loads nothing, versioned with the bundle) and excluded `versions.json` and `release.py` from the package. No addon code changed.
+- **CurseForge packaging fix**: the packager stopped with "Could not extract api versions in TOC files" because the repo had no `AddonSuite3000/AddonSuite3000.toc`. Added a small `AddonSuite3000.toc` at the repo root (a load-on-demand info entry that loads nothing, versioned with the bundle) and excluded `versions.json` and `release.py` from the package. No addon code changed. Repo only: a README banner image (`assets/readme-banner.png`), excluded from the CurseForge package.
 
 ## v2.0.0 - 2026-12-22
 - **Version management**: one `versions.json` is the source of truth. The release script stamps every addon's `## Version` and the bundle version `## X-Bundle-Version` (in `MageSuite.toc`), checks that this changelog has a heading for the bundle version, and builds the zips. In game, the Addon Suite 3000 window and minimap tooltip show the bundle version, every addon page shows its own version, and `/suite version` lists them all. The zip file name carries the bundle version, for example `AddonSuite3000-Bundle-v2.0.0.zip`, and the version is also inside, in the `.toc` files.
