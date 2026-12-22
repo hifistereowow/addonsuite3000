@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: Mage Trade
+## Notes: Conjured water and food buttons next to the trade window. One click puts a stack into the trade.
+## Version: 1.0
+## OptionalDeps: MageSuite
+## SavedVariables: MageTradeDB
+MageTrade.lua

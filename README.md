@@ -11,12 +11,13 @@ A suite of World of Warcraft addons for WoW Forever (Midnight client, interface 
 | Mage Wand | Right-click a hostile monster to target it and shoot | Mage |
 | Mage Intel | Tracks Arcane Intellect / Brilliance on the group, one-click buffing | Mage |
 | Mage Scrolls | Lists and uses mage scrolls, with a bank helper | Mage |
+| Mage Trade | Conjured water and food buttons next to the trade window | Mage |
 
 ## Install
 Copy the addon folders you want into `World of Warcraft\_forever_\Interface\AddOns` and run `/reload`. Keep `MageSuite` if you want the hub window.
 
 ## Commands
-`/suite`, `/du`, `/msf`, `/mg`, `/mi`, `/scrolls`
+`/suite`, `/du`, `/msf`, `/mg`, `/mi`, `/scrolls`, `/mt`
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed.
 

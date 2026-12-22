@@ -1,6 +1,9 @@
 # Addon Suite 3000 - Changelog
 
 ## Latest bundle
+- **New addon, Mage Trade 1.0**: when a trade window is open, a water button and a food button appear next to it, at the lower right. A button only shows if you carry that kind of conjured item. Click adds one stack to the trade, Shift-click fills all free trade slots, right-click switches to another type you carry (for example Conjured Spring Water to Conjured Water). The best type is picked first. Options: side of the window (right or left), button size. Commands: `/mt`, `/mt scan`, `/mt side left|right`, `/mt scale 1.2`. Listed in Addon Suite 3000 for mages.
+
+## Previous bundle
 - **Mage Scrolls 1.9.1**: when the bank helper can't move scrolls, it now says why, quoting the game's own message. New command `/scrolls trim` lists every scroll stack in your bags, which ones count as over the limit, and which bank bags it sees. Use it to find out why "Store extra" does nothing.
 
 ## Previous bundle

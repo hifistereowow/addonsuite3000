@@ -7,6 +7,7 @@ move-folders:
   AddonSuite3000/MageIntel: MageIntel
   AddonSuite3000/MageWand: MageWand
   AddonSuite3000/MageSheepFocus: MageSheepFocus
+  AddonSuite3000/MageTrade: MageTrade
   AddonSuite3000/DungeonUpgrades: DungeonUpgrades
 
 ignore:
