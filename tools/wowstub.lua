@@ -18,7 +18,7 @@ ALL, REG = {}, {}
 STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 
 local function noop() end
-local function strip(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")) end
+local function strip(s) return (tostring(s or ""):gsub("|H[^|]*|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")) end
 
 local Region = {}
 Region.__index = Region

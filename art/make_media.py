@@ -143,9 +143,9 @@ def rr_sdf(w, h, r):
     return np.sqrt(ax * ax + ay * ay) + np.minimum(np.maximum(px, py), 0) - r
 
 
-def glass(name, rect, tw, th):
+def glass(name, rect, tw, th, src=None):
     x, y, w, h = rect
-    crop = blur[int(y * S):int((y + h) * S), int(x * S):int((x + w) * S)].copy()
+    crop = (blur if src is None else src)[int(y * S):int((y + h) * S), int(x * S):int((x + w) * S)].copy()
     H, W = crop.shape[:2]
     t = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
     tint = np.array([70, 16, 96], np.float32) / 255 * (1 - t) + np.array([10, 2, 26], np.float32) / 255 * t
@@ -232,6 +232,33 @@ rt[..., 3] = 1.0
 out = np.clip(np.rint(rt * 255), 0, 255).astype(np.uint8)
 save_tga('fc_title', out)
 DATA['title'] = ('fc_title', 175.5, 0, 429, 128, {})
+
+# ------------------------------------------------------------------ Dungeon Upgrades window (860 x 650, see art/du_layout.py)
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import du_layout as L
+
+du_bg = load(EXP + '/du_bg.jpg')[..., :3]
+
+
+def du_tile(name, y0, y1, tw, th):
+    crop = du_bg[int(y0 * S):int(y1 * S)]
+    r = resize(crop, tw, th)
+    out = np.concatenate([dither(r), np.full((th, tw, 1), 255, np.uint8)], axis=2)
+    save_tga('fc_' + name, out)
+    DATA[name] = ('fc_' + name, 0, y0, L.W, y1 - y0, {})
+
+
+# the table panel hides the middle of the picture, so the two tiles only need to be sharp at the top and the bottom
+du_tile('du_bg_top', 0, 450, 1024, 512)
+du_tile('du_bg_bot', 450, L.H, 1024, 256)
+glass('du_glass', L.PANEL, 1024, 512, src=load(EXP + '/du_bg_blur.jpg')[..., :3])
+
+dt = load(EXP + '/du_title.png')
+rt = resize(dt, 1024, 256)
+rt[..., 3] = 1.0
+save_tga('fc_du_title', np.clip(np.rint(rt * 255), 0, 255).astype(np.uint8))
+DATA['du_title'] = ('fc_du_title', (L.W - dt.shape[1] / S) / 2, 0, dt.shape[1] / S, dt.shape[0] / S, {})
 
 # ------------------------------------------------------------------ UI primitives (64x64 unless noted)
 SS = 8

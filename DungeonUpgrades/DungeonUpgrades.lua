@@ -351,7 +351,12 @@ local function BuildDisplay()
   return list
 end
 
-local function BuildUI()
+-- Column positions of the First Class window (its list is 808 px wide, see FC.DU in MageSuite/ThemeFC.lua)
+local COLS_FC = { icon = 6, name = 30, c2 = 290, c3 = 340, src = 412, chance = 704 }
+
+-- useFC: build the window in the First Class style of Addon Suite 3000 (drive scene, glass table). Any error in there is
+-- caught by BuildUI below, which builds the classic window instead.
+local function BuildWindow(useFC)
   local f = CreateFrame("Frame", "DungeonUpgradesFrame", UIParent, "BackdropTemplate")
   f:SetSize(W_WIN, 24 + 74 + ROWS * ROW_H + 30)
   f:SetPoint("CENTER")
@@ -365,38 +370,66 @@ local function BuildUI()
   f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
   f:SetFrameStrata("HIGH"); f:SetClampedToScreen(true)
   f:Hide()
-  tinsert(UISpecialFrames, "DungeonUpgradesFrame")
-  local TH = MageSuite and MageSuite.Theme and MageSuite.Theme.Enabled() and MageSuite.Theme
+  local known = false
+  for _, n in ipairs(UISpecialFrames) do if n == "DungeonUpgradesFrame" then known = true end end
+  if not known then tinsert(UISpecialFrames, "DungeonUpgradesFrame") end
+
+  local FC, FM, fcui = MageSuite and MageSuite.FirstClass, nil, nil
+  if useFC then
+    local res, err = FC.BuildDU(f)
+    if not res then error(err or "unknown error", 0) end
+    fcui, FM = res, FC.DU
+    ROWS, ROW_H, W_WIN, COLS = FM.rows.count, FM.rows.h, FM.W, COLS_FC
+  end
+  local TH = not fcui and MageSuite and MageSuite.Theme and MageSuite.Theme.Enabled() and MageSuite.Theme
   if TH then TH.Skin(f) end
+  -- everything that is read or clicked goes into P. In the First Class look that is a frame above the artwork.
+  local P = f
+  if fcui then
+    P = CreateFrame("Frame", nil, f); P:SetAllPoints(f); P:SetFrameLevel(fcui.level)
+  end
+  -- colours inside the texts
+  local CHEAD, CGOLD, CGREEN, CGRAY, CGRAY2 = "|cffffd100", "|cffffd100", "|cff40ff40", "|cff999999", "|cffaaaaaa"
+  if fcui then CHEAD, CGOLD, CGREEN, CGRAY, CGRAY2 = "|cff6fe6f0", "|cffffc46b", "|cff5ee08a", "|cffb9a6d8", "|cffb9a6d8" end
+
   f.ApplyAlpha = function()
     local a = math.max(0.2, math.min(1, cfg.alpha or 1))
+    if fcui then fcui.SetAlpha(a) return end
     if TH then TH.SetAlpha(f, a) return end
     f.bg:SetAlpha(a)
     f:SetBackdropBorderColor(1, 1, 1, math.max(a, 0.35))
   end
   f.ApplyAlpha()
 
-  local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("TOP", 0, -16); title:SetText("Dungeon Upgrades")
-  if TH then TH.Title(title) end
-  if TH then TH.CloseButton(f) else CreateFrame("Button", nil, f, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -6, -6) end
+  if fcui then
+    FC.Close(f, fcui.level + 2)                    -- the title is part of the picture
+  else
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOP", 0, -16); title:SetText("Dungeon Upgrades")
+    if TH then TH.Title(title) end
+    if TH then TH.CloseButton(f) else CreateFrame("Button", nil, f, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -6, -6) end
+  end
   local function FitBtn(b, minW)
-    if MageSuite and MageSuite.Theme then MageSuite.Theme.Fit(b, minW) else b:SetWidth(math.max(minW or 0, math.ceil(b:GetTextWidth()) + 22)) end
+    if fcui then FC.Fit(b, minW)
+    elseif MageSuite and MageSuite.Theme then MageSuite.Theme.Fit(b, minW)
+    else b:SetWidth(math.max(minW or 0, math.ceil(b:GetTextWidth()) + 22)) end
   end
 
   local function Btn(text, w, x, y, fn)
-    local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    b:SetHeight(22); b:SetPoint("TOPLEFT", x, y); b:SetText(text); b:SetScript("OnClick", fn)
-    if TH then TH.Button(b) end
+    local b = CreateFrame("Button", nil, P, "UIPanelButtonTemplate")
+    b:SetHeight(fcui and 26 or 22); b:SetPoint("TOPLEFT", x, y); b:SetText(text); b:SetScript("OnClick", fn)
+    if fcui then FC.Button(b, "secondary") elseif TH then TH.Button(b) end
     FitBtn(b, w)
     return b
   end
-  local itemsBtn = Btn("By slot", 70, 20, -40, function() tab = "items"; offset = 0; displayDirty = true; f.Refresh() end)
-  local dunBtn = Btn("Dungeons", 70, 115, -40, function() tab = "dungeons"; offset = 0; displayDirty = true; f.Refresh() end)
-  local sortBtn = Btn("Sort", 120, 210, -40, function() sortMode = sortMode % 3 + 1; offset = 0; displayDirty = true; f.Refresh() end)
+  local bx, by = 20, -40
+  if fcui then bx, by = FM.panel.x + 14, -FM.tools end
+  local itemsBtn = Btn("By slot", 70, bx, by, function() tab = "items"; offset = 0; displayDirty = true; f.Refresh() end)
+  local dunBtn = Btn("Dungeons", 70, bx + 95, by, function() tab = "dungeons"; offset = 0; displayDirty = true; f.Refresh() end)
+  local sortBtn = Btn("Sort", 120, bx + 190, by, function() sortMode = sortMode % 3 + 1; offset = 0; displayDirty = true; f.Refresh() end)
   dunBtn:ClearAllPoints(); dunBtn:SetPoint("LEFT", itemsBtn, "RIGHT", 6, 0)
   sortBtn:ClearAllPoints(); sortBtn:SetPoint("LEFT", dunBtn, "RIGHT", 6, 0)
-  local expBtn = Btn("Expand all", 90, 445, -40, function()
+  local expBtn = Btn("Expand all", 90, fcui and 450 or 445, by, function()
     local any = false
     for _, g in ipairs(GROUP_ORDER) do if expanded[g] then any = true end end
     for _, g in ipairs(GROUP_ORDER) do expanded[g] = not any end
@@ -405,51 +438,92 @@ local function BuildUI()
   end)
 
   -- window opacity: [-] 80% [+]
-  local opLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  opLbl:SetPoint("TOPLEFT", 575, -45); opLbl:SetText("Opacity")
-  local opVal = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  local opVal
   local function SetOpacity(v)
     cfg.alpha = math.max(0.2, math.min(1, math.floor(v * 100 + 0.5) / 100))
     f.ApplyAlpha(); opVal:SetText(("%d%%"):format(cfg.alpha * 100 + 0.5))
   end
-  Btn("-", 24, 635, -40, function() SetOpacity((cfg.alpha or 1) - 0.1) end)
-  opVal:SetPoint("TOPLEFT", 664, -45); opVal:SetWidth(40)
-  Btn("+", 24, 705, -40, function() SetOpacity((cfg.alpha or 1) + 0.1) end)
+  if fcui then
+    local st = FC.NewStepper(P, 62, 154)
+    st:SetPoint("TOPRIGHT", P, "TOPLEFT", FM.panel.x + FM.panel.w - 14, by - 1)
+    st.lbl:SetText("Opacity"); FC.Font(st.lbl, 12); st.lbl:SetTextColor(FC.muted[1], FC.muted[2], FC.muted[3])
+    st.minus:SetScript("OnClick", function() SetOpacity((cfg.alpha or 1) - 0.1) end)
+    st.plus:SetScript("OnClick", function() SetOpacity((cfg.alpha or 1) + 0.1) end)
+    opVal = st.val
+  else
+    local opLbl = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    opLbl:SetPoint("TOPLEFT", 575, -45); opLbl:SetText("Opacity")
+    opVal = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    Btn("-", 24, 635, -40, function() SetOpacity((cfg.alpha or 1) - 0.1) end)
+    opVal:SetPoint("TOPLEFT", 664, -45); opVal:SetWidth(40)
+    Btn("+", 24, 705, -40, function() SetOpacity((cfg.alpha or 1) + 0.1) end)
+  end
   f.opVal = opVal
 
-  f.status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  f.status:SetPoint("TOPLEFT", 24, -68)
-  f.status:SetWidth(W_WIN - 50); f.status:SetJustifyH("LEFT")
+  f.status = P:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  if fcui then
+    f.status:SetPoint("TOPLEFT", P, "TOPLEFT", FM.panel.x + 14, -FM.status)
+    f.status:SetWidth(FM.rows.w - 4)
+    FC.Font(f.status, 11); f.status:SetTextColor(FC.muted[1], FC.muted[2], FC.muted[3])
+  else
+    f.status:SetPoint("TOPLEFT", 24, -68)
+    f.status:SetWidth(W_WIN - 50)
+  end
+  f.status:SetJustifyH("LEFT")
 
   -- column headers
   local heads = {}
   local function Head(key, x, w)
-    local h = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    h:SetPoint("TOPLEFT", 22 + x, -86); h:SetWidth(w); h:SetJustifyH("LEFT")
+    local h = P:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    if fcui then
+      h:SetPoint("TOPLEFT", P, "TOPLEFT", FM.rows.x + x, -FM.heads)
+      FC.Font(h, 10); h:SetTextColor(FC.cyan[1], FC.cyan[2], FC.cyan[3])
+    else
+      h:SetPoint("TOPLEFT", 22 + x, -86)
+    end
+    h:SetWidth(w); h:SetJustifyH("LEFT")
     heads[key] = h
   end
-  Head("name", COLS.name, 250); Head("c2", COLS.c2, 45); Head("c3", COLS.c3, 65); Head("src", COLS.src, 300); Head("chance", COLS.chance, 110)
-  local line = f:CreateTexture(nil, "ARTWORK")
-  line:SetColorTexture(1, 0.82, 0, 0.4); line:SetHeight(1)
-  line:SetPoint("TOPLEFT", 22, -100); line:SetPoint("TOPRIGHT", -24, -100)
+  Head("name", COLS.name, 250); Head("c2", COLS.c2, 45); Head("c3", COLS.c3, 65)
+  Head("src", COLS.src, fcui and (COLS.chance - COLS.src - 6) or 300); Head("chance", COLS.chance, 110)
+  if not fcui then
+    local line = f:CreateTexture(nil, "ARTWORK")
+    line:SetColorTexture(1, 0.82, 0, 0.4); line:SetHeight(1)
+    line:SetPoint("TOPLEFT", 22, -100); line:SetPoint("TOPRIGHT", -24, -100)
+  end
 
+  local rowX, rowY, rowW = 22, 102, W_WIN - 46
+  if fcui then rowX, rowY, rowW = FM.rows.x, FM.rows.y, FM.rows.w end
   f.rows = {}
   for i = 1, ROWS do
-    local r = CreateFrame("Button", nil, f)
-    r:SetSize(W_WIN - 46, ROW_H); r:SetPoint("TOPLEFT", 22, -102 - (i - 1) * ROW_H)
-    r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints(); r.bg:SetColorTexture(1, 0.82, 0, 0.12); r.bg:Hide()
+    local r = CreateFrame("Button", nil, P)
+    r:SetSize(rowW, ROW_H); r:SetPoint("TOPLEFT", rowX, -rowY - (i - 1) * ROW_H)
+    r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints()
+    if fcui then FC.Grad(r.bg, "HORIZONTAL", FC.pink, 0.32, FC.pink, 0.03)      -- group heads: a pink fade
+    else r.bg:SetColorTexture(1, 0.82, 0, 0.12) end
+    r.bg:Hide()
+    if fcui then                                                                  -- every second line a little lighter
+      r.zebra = r:CreateTexture(nil, "BACKGROUND", nil, -7); r.zebra:SetAllPoints(); r.zebra:SetColorTexture(1, 1, 1, 0.04)
+      r.zebra:Hide()
+      r.iconRing = r:CreateTexture(nil, "ARTWORK", nil, -1); r.iconRing:SetColorTexture(1, 1, 1, 0.22); r.iconRing:Hide()
+    end
     r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(ROW_H - 4, ROW_H - 4); r.icon:SetPoint("LEFT", COLS.icon, 0)
+    if fcui then
+      r.iconRing:SetPoint("TOPLEFT", r.icon, "TOPLEFT", -1, 1); r.iconRing:SetPoint("BOTTOMRIGHT", r.icon, "BOTTOMRIGHT", 1, -1)
+    end
     local function FS(x, w, justify)
       local t = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
       t:SetPoint("LEFT", x, 0); t:SetWidth(w); t:SetJustifyH(justify or "LEFT"); t:SetWordWrap(false)
+      if fcui then FC.Font(t, 12); t:SetTextColor(FC.txt[1], FC.txt[2], FC.txt[3]) end
       return t
     end
     r.name = FS(COLS.name, 255)
     r.c2 = FS(COLS.c2, 45)
     r.c3 = FS(COLS.c3, 65)
-    r.src = FS(COLS.src, 300)
+    r.src = FS(COLS.src, fcui and (COLS.chance - COLS.src - 6) or 300)
     r.chance = FS(COLS.chance, 110)
-    local hl = r:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.08)
+    local hl = r:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints()
+    if fcui then hl:SetColorTexture(FC.cyan[1], FC.cyan[2], FC.cyan[3], 0.12) else hl:SetColorTexture(1, 1, 1, 0.08) end
     r:SetScript("OnEnter", function(self)
       if self.link then GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetHyperlink(self.link); GameTooltip:Show() end
     end)
@@ -471,55 +545,68 @@ local function BuildUI()
   local function Set(r, name, c2, c3, src, chance)
     r.name:SetText(name or ""); r.c2:SetText(c2 or ""); r.c3:SetText(c3 or ""); r.src:SetText(src or ""); r.chance:SetText(chance or "")
   end
+  local function Kind(b, k) if b.fcKind ~= k then b.fcKind = k; FC.Button(b, k) end end       -- (First Class buttons)
+  local function Cap(t) return fcui and string.upper(t) or t end                                  -- column titles: capitals in the First Class look
+  local function Icon(r, tex)
+    r.icon:SetTexture(tex); r.icon:Show()
+    if r.iconRing then r.iconRing:Show() end
+  end
 
   f.Refresh = function()
     if not f:IsShown() then return end
     if TH then TH.Touch(f) end
-    itemsBtn:SetEnabled(tab ~= "items"); dunBtn:SetEnabled(tab ~= "dungeons")
+    if fcui then
+      Kind(itemsBtn, tab == "items" and "primary" or "secondary"); Kind(dunBtn, tab == "dungeons" and "primary" or "secondary")
+    else
+      itemsBtn:SetEnabled(tab ~= "items"); dunBtn:SetEnabled(tab ~= "dungeons")
+    end
     f.opVal:SetText(("%d%%"):format((cfg.alpha or 1) * 100 + 0.5))
     expBtn:SetShown(tab == "items")
     local list = BuildDisplay()
     sortBtn:SetText("Sort: " .. (tab == "items" and SORTS_ITEMS or SORTS_DUNS)[sortMode]); FitBtn(sortBtn, 120)
     if tab == "items" then
-      heads.name:SetText("Item"); heads.c2:SetText("iLvl"); heads.c3:SetText("Upgrade"); heads.src:SetText("Dropped by"); heads.chance:SetText("Chance / runs")
+      heads.name:SetText(Cap("Item")); heads.c2:SetText(Cap("iLvl")); heads.c3:SetText(Cap("Upgrade")); heads.src:SetText(Cap("Dropped by")); heads.chance:SetText(Cap("Chance / runs"))
     else
-      heads.name:SetText("Dungeon"); heads.c2:SetText("Level"); heads.c3:SetText("Upgrades"); heads.src:SetText("Best item"); heads.chance:SetText("Value per run")
+      heads.name:SetText(Cap("Dungeon")); heads.c2:SetText(Cap("Level")); heads.c3:SetText(Cap("Upgrades")); heads.src:SetText(Cap("Best item")); heads.chance:SetText(Cap("Value per run"))
     end
     f.status:SetText(("%d %s  |  you: level %d  |  click a slot to show all, shift-click an item to link it, wheel scrolls%s%s"):format(
       tab == "items" and #results.items or #results.dungeons, tab == "items" and "upgrades" or "dungeons", UnitLevel("player"),
       results.pending > 0 and ("  |  " .. results.pending .. " items still loading") or "",
       results.err and ("  |  ERROR: " .. results.err) or ""))
     offset = math.max(0, math.min(offset, math.max(#list - ROWS, 0)))
+    if fcui then fcui.SetScroll(offset, #list, ROWS) end
     for i = 1, ROWS do
       local r, e = f.rows[i], list[i + offset]
       r.link, r.group = nil, nil
       r.bg:Hide(); r.icon:Hide()
+      if r.iconRing then r.iconRing:Hide() end
+      if r.zebra then r.zebra:SetShown(e ~= nil and e.kind ~= "head" and (i + offset) % 2 == 0) end
       if not e then r:Hide()
       else
         r:Show()
         if e.kind == "head" then
           r.group = e.group
           r.bg:Show()
-          local more = e.total > e.shown and ("   |cff999999+" .. (e.total - e.shown) .. " more (click)|r")
-                       or (expanded[e.group] and e.total > cfg.topPerSlot and "   |cff999999(click to collapse)|r" or "")
-          Set(r, "|cffffd100" .. e.group .. "|r  |cffaaaaaa(" .. e.total .. ")|r" .. (more or ""))
+          local more = e.total > e.shown and ("   " .. CGRAY .. "+" .. (e.total - e.shown) .. " more (click)|r")
+                       or (expanded[e.group] and e.total > cfg.topPerSlot and "   " .. CGRAY .. "(click to collapse)|r" or "")
+          Set(r, CHEAD .. e.group .. "|r  " .. CGRAY2 .. "(" .. e.total .. ")|r" .. (more or ""))
         elseif e.kind == "item" then
           local d = e.row
           r.link = d.link
           local tex = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(d.itemID)
-          if tex then r.icon:SetTexture(tex); r.icon:Show() end
+          if tex then Icon(r, tex) end
           Set(r, d.link or "?", tostring(d.ilvl or ""),
-              ("|cff40ff40+%.0f%%|r%s"):format(d.pct, d.empty and " |cffaaaaaa(new)|r" or ""),
-              ("|cffffd100%s|r - %s%s"):format(d.inst, d.boss, d.rare and " |cffff8040(rare)|r" or ""),
+              (CGREEN .. "+%.0f%%|r%s"):format(d.pct, d.empty and (" " .. CGRAY2 .. "(new)|r") or ""),
+              (CGOLD .. "%s|r - %s%s"):format(d.inst, d.boss, d.rare and " |cffff8040(rare)|r" or ""),
               ("%d%%  (~%d runs)"):format(math.floor(d.p * 100 + 0.5), d.runs))
         else
           local d = e.d
           r.link = d.best.link
           local tex = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(d.best.itemID)
-          if tex then r.icon:SetTexture(tex); r.icon:Show() end
-          Set(r, "|cffffd100" .. d.inst .. "|r", ("%d-%d"):format(d.min or 0, d.max or 0),
+          if tex then Icon(r, tex) end
+          Set(r, CGOLD .. d.inst .. "|r", ("%d-%d"):format(d.min or 0, d.max or 0),
               ("%d / %d"):format(d.n, d.bosses),
-              (d.best.link or "?") .. (" |cff40ff40+%.0f%%|r"):format(d.best.pct),
+              (d.best.link or "?") .. (" " .. CGREEN .. "+%.0f%%|r"):format(d.best.pct),
               ("%.0f"):format(d.value))
         end
       end
@@ -527,6 +614,19 @@ local function BuildUI()
   end
   f:SetScript("OnShow", function() StartLoader(); if needsCompute then Compute() end; f.Refresh() end)
   return f
+end
+
+local function BuildUI()
+  local FC = MageSuite and MageSuite.FirstClass
+  if FC and FC.Active and FC.Active() and FC.BuildDU then
+    local ok, res = pcall(BuildWindow, true)
+    if ok and res then return res end
+    say("the First Class look could not be built (" .. tostring(res) .. "). Using the Miami look.")
+    ROWS, ROW_H, W_WIN = 19, 22, 860                                -- back to the classic sizes
+    COLS = { icon = 6, name = 30, c2 = 290, c3 = 340, src = 410, chance = 720 }
+    if DungeonUpgradesFrame then DungeonUpgradesFrame:Hide() end   -- (the half built window stays hidden behind)
+  end
+  return BuildWindow(false)
 end
 
 ---------------------------------------------------------------- minimap button

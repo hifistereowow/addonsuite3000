@@ -12,9 +12,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 VF = os.path.join(ROOT, "versions.json")
 BUNDLE_ZIP = "AddonSuite3000-Bundle-v{v}.zip"   # the bundle version is part of the file name and also inside the .toc files
 REPO_ZIP = "AddonSuite3000-Repo-v{v}.zip"
-REPO_FILES = [".gitignore", ".gitattributes", ".pkgmeta", "README.md", "CHANGELOG.md", "versions.json", "release.py", "AddonSuite3000.toc", "assets/readme-banner.png"]
+REPO_FILES = [".gitignore", ".gitattributes", ".pkgmeta", "README.md", "CHANGELOG.md", "versions.json", "release.py", "AddonSuite3000.toc"]
 # development material that lives in the repo only (the CurseForge package ignores it, see .pkgmeta)
-REPO_DEV = ["art/make_media.py", "art/export/*", "tools/*.py", "tools/*.lua", "tools/*.md"]
+REPO_DEV = ["art/*.py", "art/*.md", "art/export/*", "assets/*.png", "tools/*.py", "tools/*.lua", "tools/*.md"]
 
 def repo_dev():
     out = []

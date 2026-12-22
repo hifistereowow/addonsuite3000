@@ -24,4 +24,8 @@ MageSuite.FCData = {
   road_spill = { file = "fc_road_spill", x = 0, y = 557, w = 780, h = 43 },
   star_glow = { file = "fc_star_glow", x = 211, y = 438.5, w = 54.5, h = 55 },
   title = { file = "fc_title", x = 175.5, y = 0, w = 429, h = 128 },
+  du_bg_top = { file = "fc_du_bg_top", x = 0, y = 0, w = 860, h = 450 },
+  du_bg_bot = { file = "fc_du_bg_bot", x = 0, y = 450, w = 860, h = 200 },
+  du_glass = { file = "fc_du_glass", x = 16, y = 66, w = 828, h = 448 },
+  du_title = { file = "fc_du_title", x = 201.5, y = 0, w = 457, h = 128 },
 }

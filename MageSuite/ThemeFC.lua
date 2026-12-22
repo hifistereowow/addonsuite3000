@@ -96,6 +96,7 @@ end
 
 local function Font(fs, size, flags) fs:SetFont(FONT, size, flags or "") end
 FC.Font = Font
+FC.Grad, FC.GLine = Grad, GLine
 
 ---------------------------------------------------------------- animation maths (window pixels, y down)
 local function ease(x) return x * x * (3 - 2 * x) end
@@ -137,8 +138,9 @@ local function Pose(s, dx, dy, a1, p1x, p1y, a2, p2x, p2y)
                     u0 + (cx - s.x) * ku, v0 + (cy - s.y) * kv, u0 + (ex - s.x) * ku, v0 + (ey - s.y) * kv)
 end
 
-local function Sprite(parent, n, key, blend, alpha)
+local function Sprite(parent, n, key, blend, alpha, ov)
   local d = D[key]
+  if ov then d = { file = d.file, x = ov.x, y = ov.y, w = ov.w, h = ov.h, cols = d.cols, rows = d.rows, n = d.n } end   -- same picture, other place / size
   local t = Z(parent, n, d.file .. ".tga")
   t:SetSize(d.w, d.h)
   t:SetPoint("TOPLEFT", parent, "TOPLEFT", d.x, -d.y)
@@ -152,6 +154,78 @@ local function Cell(s, k)                                     -- pick frame k (0
   local cols, rows = s.cols or 1, s.rows or 1
   s.uw, s.vh = 1 / cols, 1 / rows
   s.u0, s.v0 = (k % cols) / cols, math.floor(k / cols) / rows
+end
+
+-- frosted glass panel: the picture, a pink glow, a pink frame and a neon hairline along the top edge
+local function Panel(glass, stage, base, key, c1, c2)
+  local d = D[key]
+  local pf = CreateFrame("Frame", nil, glass)
+  pf:SetPoint("TOPLEFT", stage, "TOPLEFT", d.x, -d.y); pf:SetSize(d.w, d.h); pf:SetFrameLevel(base + 5)
+  local t = pf:CreateTexture(nil, "BACKGROUND", nil, -4)
+  t:SetTexture(D.media .. d.file .. ".tga"); t:SetAllPoints(pf)
+  local gl = Slice(pf, "fc_panel_glow.tga", "BACKGROUND", -8, 32, 24, true); gl.Color(1, 0.235, 0.63, 0.22 * 0.5)
+  local rg = Slice(pf, "fc_panel_ring.tga", "BORDER", 1, 32, 24, true);      rg.Color(PINK[1], PINK[2], PINK[3], 0.6)
+  GLine(pf, pf, 0, 0, d.w, { { 0.05, c1, 0 }, { 0.33, c1, 1 }, { 0.66, c2, 1 }, { 0.95, c2, 0 } }, "ARTWORK", 3)
+  return pf
+end
+
+-- header line under the title and the window border (drawn on top of everything painted)
+local function Chrome(frame, base, w)
+  local chrome = CreateFrame("Frame", nil, frame)
+  chrome:SetAllPoints(frame); chrome:SetFrameLevel(base + 6)
+  GLine(chrome, frame, 20, 57, w - 40, { { 0, PINK, 0 }, { 0.18, PINK, 0.8 }, { 0.82, CYAN, 0.8 }, { 1, CYAN, 0 } })
+  local function Edge(p1, p2, x1, y1, x2, y2, ew, eh, c, a)
+    local t = chrome:CreateTexture(nil, "OVERLAY", nil, 6)
+    t:SetColorTexture(c[1], c[2], c[3], a)
+    t:SetPoint(p1, frame, p1, x1, y1); t:SetPoint(p2, frame, p2, x2, y2)
+    if ew then t:SetWidth(ew) end
+    if eh then t:SetHeight(eh) end
+    return t
+  end
+  Edge("TOPLEFT", "TOPRIGHT", 0, 0, 0, 0, nil, 2, PINK, 1)
+  Edge("BOTTOMLEFT", "BOTTOMRIGHT", 0, 0, 0, 0, nil, 2, PINK, 1)
+  Edge("TOPLEFT", "BOTTOMLEFT", 0, 0, 0, 0, 2, nil, PINK, 1)
+  Edge("TOPRIGHT", "BOTTOMRIGHT", 0, 0, 0, 0, 2, nil, PINK, 1)
+  Edge("TOPLEFT", "TOPRIGHT", 2, -2, -2, -2, nil, 1, CYAN, 0.45)
+  Edge("BOTTOMLEFT", "BOTTOMRIGHT", 2, 2, -2, 2, nil, 1, CYAN, 0.45)
+  Edge("TOPLEFT", "BOTTOMLEFT", 2, -2, 2, 2, 1, nil, CYAN, 0.45)
+  Edge("TOPRIGHT", "BOTTOMRIGHT", -2, -2, -2, 2, 1, nil, CYAN, 0.45)
+  local glowC = { 1, 0.235, 0.63 }
+  local g1 = Edge("TOPLEFT", "TOPRIGHT", 3, -3, -3, -3, nil, 34, glowC, 1);     Grad(g1, "VERTICAL", glowC, 0, glowC, 0.25)
+  local g2 = Edge("BOTTOMLEFT", "BOTTOMRIGHT", 3, 3, -3, 3, nil, 34, glowC, 1); Grad(g2, "VERTICAL", glowC, 0.25, glowC, 0)
+  local g3 = Edge("TOPLEFT", "BOTTOMLEFT", 3, -3, 3, 3, 34, nil, glowC, 1);     Grad(g3, "HORIZONTAL", glowC, 0.25, glowC, 0)
+  local g4 = Edge("TOPRIGHT", "BOTTOMRIGHT", -3, -3, -3, 3, 34, nil, glowC, 1); Grad(g4, "HORIZONTAL", glowC, 0, glowC, 0.25)
+  return chrome
+end
+
+-- neon title flicker: brightness factor 0.7 .. 1 for time t (a short double flicker every 7 seconds)
+local function Flicker(t)
+  local u = (t / 7) % 1
+  local f = 1
+  if u >= 0.18 and u < 0.20 then f = lerp(1, 0.78, (u - 0.18) / 0.02)
+  elseif u >= 0.20 and u < 0.21 then f = lerp(0.78, 0.95, (u - 0.20) / 0.01)
+  elseif u >= 0.21 and u < 0.22 then f = lerp(0.95, 1, (u - 0.21) / 0.01)
+  elseif u >= 0.62 and u < 0.63 then f = lerp(1, 0.7, (u - 0.62) / 0.01)
+  elseif u >= 0.63 and u < 0.64 then f = lerp(0.7, 1, (u - 0.63) / 0.01) end
+  return f
+end
+
+-- drifting soft lights: list = { {x, y, size, r, g, b, alpha, period, delay}, ... }. Returns the next free texture number and
+-- the function that moves them for time t.
+local function MakeBlobs(art, n, list)
+  local blobs = {}
+  for _, b in ipairs(list) do
+    local t = Z(art, n, "fc_blob.tga"); n = n + 1
+    t:SetSize(b[3], b[3]); t:SetBlendMode("ADD"); t:SetVertexColor(b[4], b[5], b[6], b[7])
+    blobs[#blobs + 1] = { tex = t, x = b[1], y = b[2], period = b[8], delay = b[9] }
+  end
+  return n, function(t)
+    for _, b in ipairs(blobs) do
+      local w = wave(t, b.period, b.delay)
+      b.tex:ClearAllPoints(); b.tex:SetPoint("TOPLEFT", art, "TOPLEFT", b.x, -(b.y - 9 * w))
+      b.tex:SetAlpha(lerp(0.55, 1, w))
+    end
+  end
 end
 
 ---------------------------------------------------------------- the window
@@ -200,64 +274,27 @@ local function Build(frame)
   A("car_front")
   local tail, star = A("tail_glow", "ADD"), A("star_glow", "ADD")
   local plt, plc, prt, prc = A("palm_l_trunk"), A("palm_l_crown"), A("palm_r_trunk"), A("palm_r_crown")
-  local blobs = {}
-  local function Blob(x, y, size, r, g, b, a, period, delay)
-    local t = Z(art, n, "fc_blob.tga"); n = n + 1
-    t:SetSize(size, size); t:SetBlendMode("ADD"); t:SetVertexColor(r, g, b, a)
-    blobs[#blobs + 1] = { tex = t, x = x, y = y, period = period, delay = delay }
-  end
-  Blob(96, 468, 34, 1.0, 0.43, 0.75, 0.50, 6, 0)
-  Blob(620, 452, 46, 0.43, 0.90, 0.94, 0.38, 8, 1)
-  Blob(176, 540, 22, 1.0, 0.75, 0.47, 0.55, 5, 2)
-  Blob(572, 548, 26, 1.0, 0.43, 0.75, 0.50, 7, 0.5)
+  local moveBlobs
+  n, moveBlobs = MakeBlobs(art, n, {
+    { 96, 468, 34, 1.0, 0.43, 0.75, 0.50, 6, 0 },
+    { 620, 452, 46, 0.43, 0.90, 0.94, 0.38, 8, 1 },
+    { 176, 540, 22, 1.0, 0.75, 0.47, 0.55, 5, 2 },
+    { 572, 548, 26, 1.0, 0.43, 0.75, 0.50, 7, 0.5 },
+  })
   local title = A("title", "ADD")
 
   -- frosted glass panels with a pink frame, a glow and a neon hairline
   local glass = CreateFrame("Frame", nil, stage)
   glass:SetAllPoints(stage); glass:SetFrameLevel(base + 5)
-  local function Panel(key, c1, c2)
-    local d = D[key]
-    local pf = CreateFrame("Frame", nil, glass)
-    pf:SetPoint("TOPLEFT", stage, "TOPLEFT", d.x, -d.y); pf:SetSize(d.w, d.h); pf:SetFrameLevel(base + 5)
-    local t = pf:CreateTexture(nil, "BACKGROUND", nil, -4)
-    t:SetTexture(D.media .. d.file .. ".tga"); t:SetAllPoints(pf)
-    local gl = Slice(pf, "fc_panel_glow.tga", "BACKGROUND", -8, 32, 24, true); gl.Color(1, 0.235, 0.63, 0.22 * 0.5)
-    local rg = Slice(pf, "fc_panel_ring.tga", "BORDER", 1, 32, 24, true);      rg.Color(PINK[1], PINK[2], PINK[3], 0.6)
-    GLine(pf, pf, 0, 0, d.w, { { 0.05, c1, 0 }, { 0.33, c1, 1 }, { 0.66, c2, 1 }, { 0.95, c2, 0 } }, "ARTWORK", 3)
-    return pf
-  end
-  ui.listPanel = Panel("glass_l", PINK, CYAN)
-  ui.panePanel = Panel("glass_r", CYAN, PINK)
+  ui.listPanel = Panel(glass, stage, base, "glass_l", PINK, CYAN)
+  ui.panePanel = Panel(glass, stage, base, "glass_r", CYAN, PINK)
   local cap = ui.listPanel:CreateFontString(nil, "OVERLAY")            -- small caption above the addon list
   Font(cap, 10, ""); cap:SetPoint("TOPLEFT", ui.listPanel, "TOPLEFT", 14, -12)
   cap:SetTextColor(MUTED[1], MUTED[2], MUTED[3]); cap:SetText("A D D O N S")
 
   -- header line, window border (drawn on top of everything painted)
-  local chrome = CreateFrame("Frame", nil, frame)
-  chrome:SetAllPoints(frame); chrome:SetFrameLevel(base + 6)
+  local chrome = Chrome(frame, base, 780)
   ui.made[#ui.made + 1] = chrome
-  GLine(chrome, frame, 20, 57, 740, { { 0, PINK, 0 }, { 0.18, PINK, 0.8 }, { 0.82, CYAN, 0.8 }, { 1, CYAN, 0 } })
-  local function Edge(p1, p2, x1, y1, x2, y2, w, h, c, a)
-    local t = chrome:CreateTexture(nil, "OVERLAY", nil, 6)
-    t:SetColorTexture(c[1], c[2], c[3], a)
-    t:SetPoint(p1, frame, p1, x1, y1); t:SetPoint(p2, frame, p2, x2, y2)
-    if w then t:SetWidth(w) end
-    if h then t:SetHeight(h) end
-    return t
-  end
-  Edge("TOPLEFT", "TOPRIGHT", 0, 0, 0, 0, nil, 2, PINK, 1)
-  Edge("BOTTOMLEFT", "BOTTOMRIGHT", 0, 0, 0, 0, nil, 2, PINK, 1)
-  Edge("TOPLEFT", "BOTTOMLEFT", 0, 0, 0, 0, 2, nil, PINK, 1)
-  Edge("TOPRIGHT", "BOTTOMRIGHT", 0, 0, 0, 0, 2, nil, PINK, 1)
-  Edge("TOPLEFT", "TOPRIGHT", 2, -2, -2, -2, nil, 1, CYAN, 0.45)
-  Edge("BOTTOMLEFT", "BOTTOMRIGHT", 2, 2, -2, 2, nil, 1, CYAN, 0.45)
-  Edge("TOPLEFT", "BOTTOMLEFT", 2, -2, 2, 2, 1, nil, CYAN, 0.45)
-  Edge("TOPRIGHT", "BOTTOMRIGHT", -2, -2, -2, 2, 1, nil, CYAN, 0.45)
-  local glowC = { 1, 0.235, 0.63 }
-  local g1 = Edge("TOPLEFT", "TOPRIGHT", 3, -3, -3, -3, nil, 34, glowC, 1);     Grad(g1, "VERTICAL", glowC, 0, glowC, 0.25)
-  local g2 = Edge("BOTTOMLEFT", "BOTTOMRIGHT", 3, 3, -3, 3, nil, 34, glowC, 1); Grad(g2, "VERTICAL", glowC, 0.25, glowC, 0)
-  local g3 = Edge("TOPLEFT", "BOTTOMLEFT", 3, -3, 3, 3, 34, nil, glowC, 1);     Grad(g3, "HORIZONTAL", glowC, 0.25, glowC, 0)
-  local g4 = Edge("TOPRIGHT", "BOTTOMRIGHT", -3, -3, -3, 3, 34, nil, glowC, 1); Grad(g4, "HORIZONTAL", glowC, 0, glowC, 0.25)
 
   -- scroll indicator at the right edge of the options panel
   local sb = CreateFrame("Frame", nil, frame)
@@ -301,19 +338,8 @@ local function Build(frame)
     local gr, grc = wave(t, 11), lerp(-1.5, 1.7, wave(t, 6.5))
     Pose(prt, 0, 0, lerp(-0.7, 0.8, gr), 766, 616)
     Pose(prc, 0, 0, grc, 703.5, 116, lerp(-0.7, 0.8, gr), 766, 616)
-    for _, b in ipairs(blobs) do
-      local w = wave(t, b.period, b.delay)
-      b.tex:ClearAllPoints(); b.tex:SetPoint("TOPLEFT", art, "TOPLEFT", b.x, -(b.y - 9 * w))
-      b.tex:SetAlpha(lerp(0.55, 1, w))
-    end
-    local u = (t / 7) % 1                                       -- neon title flicker
-    local f = 1
-    if u >= 0.18 and u < 0.20 then f = lerp(1, 0.78, (u - 0.18) / 0.02)
-    elseif u >= 0.20 and u < 0.21 then f = lerp(0.78, 0.95, (u - 0.20) / 0.01)
-    elseif u >= 0.21 and u < 0.22 then f = lerp(0.95, 1, (u - 0.21) / 0.01)
-    elseif u >= 0.62 and u < 0.63 then f = lerp(1, 0.7, (u - 0.62) / 0.01)
-    elseif u >= 0.63 and u < 0.64 then f = lerp(0.7, 1, (u - 0.63) / 0.01) end
-    title.tex:SetAlpha(f)
+    moveBlobs(t)
+    title.tex:SetAlpha(Flicker(t))
   end
   ui.Animate = Animate
   Animate(0)
@@ -342,12 +368,165 @@ function FC.Build(frame)
   return nil, FC.error
 end
 
+---------------------------------------------------------------- Dungeon Upgrades window (860 x 650)
+-- The same drive scene in a wider, taller window: neon title on top, one big glass table for the list, and the
+-- road with the convertible along the bottom edge. Pictures of the main window are reused (the car is scaled down).
+-- DungeonUpgrades.lua puts its buttons, texts and rows where FC.DU says, on top of this art.
+FC.DU = {
+  W = 860, H = 650,
+  panel = { x = 16, y = 66, w = 828, h = 448 },
+  tools = 78,                                       -- y of the row of buttons
+  status = 111, heads = 129, line = 146,            -- status text, column titles, hairline under them
+  rows = { x = 26, y = 150, w = 808, h = 22, count = 16 },
+}
+
+local function BuildDU(frame)
+  D = Suite.FCData
+  for _, k in ipairs({ "du_bg_top", "du_bg_bot", "du_glass", "du_title" }) do
+    if not D[k] then error("picture " .. k .. " is missing (is the Media folder up to date?)") end
+  end
+  local M = FC.DU
+  local base = frame:GetFrameLevel()
+  local ui = { W = M.W, H = M.H, level = base + 8, base = base, made = {} }
+  FC.partialDU = ui
+  frame:SetSize(M.W, M.H)
+  pcall(frame.SetBackdrop, frame, nil)
+  if frame.bg then frame.bg:Hide() end
+
+  local stage = CreateFrame("Frame", nil, frame)
+  stage:SetAllPoints(frame); stage:SetFrameLevel(base + 1); stage:SetClipsChildren(true)
+  ui.made[#ui.made + 1] = stage
+  Sprite(stage, 0, "du_bg_top")
+  Sprite(stage, 1, "du_bg_bot")
+
+  local art = CreateFrame("Frame", nil, stage)
+  art:SetAllPoints(stage); art:SetFrameLevel(base + 4)
+  local n = 0
+  local function A(key, blend, ov) local s_ = Sprite(art, n, key, blend, nil, ov); n = n + 1; return s_ end
+  -- The convertible of the main window at 62 %, standing on the horizon (y = 601) in the middle of the road.
+  -- (x, y) in main window pixels -> pixels of this window.
+  local K, CX, CT = 0.62, 430, 566
+  local function ct(x, y) return CX + (x - 390) * K, CT + (y - 475) * K end
+  local function car(key)
+    local d = D[key]; local x, y = ct(d.x, d.y)
+    return { x = x, y = y, w = d.w * K, h = d.h * K }
+  end
+  -- the road picture is 780 x 69 in the main window, here 860 x 49 (the lines still run to the same vanishing point)
+  local dashes = A("dashes", "ADD", { x = 0, y = 601, w = 860, h = 49 })
+  A("road_spill", "ADD", { x = 0, y = 619.5, w = 860, h = 30.5 })
+  A("car_back", nil, car("car_back"))
+  local mage, scarf, hat = A("mage", nil, car("mage")), A("scarf", nil, car("scarf")), A("hat", nil, car("hat"))
+  local sheep = A("sheep", nil, car("sheep"))
+  A("car_front", nil, car("car_front"))
+  local tail, star = A("tail_glow", "ADD", car("tail_glow")), A("star_glow", "ADD", car("star_glow"))
+  -- the palms at both edges: trunks reach 50 px further down than in the main window, the right pair sits 80 px further right
+  local TX, TY = 80, 50
+  local function palm(key, dx, dh) local d = D[key]; return { x = d.x + dx, y = d.y, w = d.w, h = d.h + dh } end
+  local plt, plc = A("palm_l_trunk", nil, palm("palm_l_trunk", 0, TY)), A("palm_l_crown", nil, palm("palm_l_crown", 0, 0))
+  local prt, prc = A("palm_r_trunk", nil, palm("palm_r_trunk", TX, TY)), A("palm_r_crown", nil, palm("palm_r_crown", TX, 0))
+  local moveBlobs
+  n, moveBlobs = MakeBlobs(art, n, {
+    { 112, 548, 30, 1.0, 0.43, 0.75, 0.50, 6, 0 },
+    { 744, 534, 40, 0.43, 0.90, 0.94, 0.38, 8, 1 },
+    { 236, 612, 20, 1.0, 0.75, 0.47, 0.55, 5, 2 },
+    { 626, 604, 24, 1.0, 0.43, 0.75, 0.50, 7, 0.5 },
+  })
+  local title = A("du_title", "ADD")
+
+  -- the glass table under the list, with a second hairline below the column titles
+  local glass = CreateFrame("Frame", nil, stage)
+  glass:SetAllPoints(stage); glass:SetFrameLevel(base + 5)
+  local pf = Panel(glass, stage, base, "du_glass", PINK, CYAN)
+  ui.panel = pf
+  GLine(pf, pf, 12, M.line - M.panel.y, M.panel.w - 24, { { 0, PINK, 0 }, { 0.06, PINK, 0.5 }, { 0.94, CYAN, 0.5 }, { 1, CYAN, 0 } }, "ARTWORK", 3)
+
+  local chrome = Chrome(frame, base, M.W)
+  ui.made[#ui.made + 1] = chrome
+
+  -- scroll indicator at the right end of the list
+  local sh = M.rows.h * M.rows.count
+  local sb = CreateFrame("Frame", nil, frame)
+  sb:SetPoint("TOPLEFT", frame, "TOPLEFT", M.rows.x + M.rows.w + 4, -M.rows.y); sb:SetSize(3, sh); sb:SetFrameLevel(base + 7)
+  local track = sb:CreateTexture(nil, "BACKGROUND"); track:SetAllPoints(sb); track:SetColorTexture(1, 1, 1, 0.08)
+  local thumb = sb:CreateTexture(nil, "ARTWORK"); Grad(thumb, "VERTICAL", CYAN, 1, PINK, 1)
+  thumb:SetPoint("TOPLEFT", sb, "TOPLEFT", 0, 0); thumb:SetSize(3, 100)
+  sb:Hide()
+  ui.made[#ui.made + 1] = sb
+  -- first = number of rows scrolled away, total = rows in the list, visible = rows on screen
+  function ui.SetScroll(first, total, visible)
+    if total <= visible then sb:Hide(); return end
+    sb:Show()
+    local th = math.max(24, sh * visible / total)
+    thumb:SetHeight(th)
+    thumb:ClearAllPoints(); thumb:SetPoint("TOPLEFT", sb, "TOPLEFT", 0, -((sh - th) * math.min(1, first / (total - visible))))
+  end
+
+  -- window opacity: the picture fades, the texts and buttons stay
+  function ui.SetAlpha(a)
+    stage:SetAlpha(a); glass:SetAlpha(a); chrome:SetAlpha(math.max(a, 0.35)); sb:SetAlpha(math.max(a, 0.5))
+  end
+
+  local function Animate(t)
+    local k = math.floor((t / 0.65 % 1) * 8); if k > 7 then k = 7 end
+    dashes.tex:SetTexCoord(0, 1, k / 8, (k + 1) / 8)
+    local bob = -1.2 * K * wave(t, 1.7)
+    Pose(mage, 0, bob)
+    k = math.floor((t / 0.55 % 1) * 6); if k > 5 then k = 5 end
+    Cell(scarf, k); Pose(scarf, 0, bob)
+    local hx, hy = ct(328, 467)
+    Pose(hat, 0, bob, lerp(-2.2, 2.6, wave(t, 2.8)), hx, hy)
+    local ws = wave(t, 1.9, 0.3)
+    local sx, sy = ct(451.5, 521.5)
+    Pose(sheep, 0, -1.8 * K * ws, 1.1 * ws, sx, sy)
+    tail.tex:SetAlpha(lerp(0.8, 1, wave(t, 2.4)))
+    local wt = wave(t, 1.8)
+    star.tex:SetAlpha(lerp(0.45, 1, wt))
+    local sc = lerp(0.8, 1.12, wt); local m = 0.5 / sc
+    star.tex:SetTexCoord(0.5 - m, 0.5 + m, 0.5 - m, 0.5 + m)
+    local gl, gc = wave(t, 10), lerp(-1.5, 1.7, wave(t, 5.5))
+    Pose(plt, 0, 0, lerp(-0.7, 0.8, gl), 14, 616 + TY)
+    Pose(plc, 0, 0, gc, 76.5, 116, lerp(-0.7, 0.8, gl), 14, 616 + TY)
+    local gr, grc = wave(t, 11), lerp(-1.5, 1.7, wave(t, 6.5))
+    Pose(prt, 0, 0, lerp(-0.7, 0.8, gr), 766 + TX, 616 + TY)
+    Pose(prc, 0, 0, grc, 703.5 + TX, 116, lerp(-0.7, 0.8, gr), 766 + TX, 616 + TY)
+    moveBlobs(t)
+    title.tex:SetAlpha(Flicker(t))
+  end
+  ui.Animate = Animate
+  Animate(0)
+
+  local drv = CreateFrame("Frame", nil, frame)
+  local t, acc = 0, 0
+  drv:SetScript("OnUpdate", function(_, dt)
+    acc = acc + dt
+    if acc < 0.033 then return end
+    t = t + acc; acc = 0
+    Animate(t)
+  end)
+  ui.driver = drv
+  drv:SetShown(Suite.Theme == nil or Suite.Theme.Animated())
+  return ui
+end
+
+-- Same contract as FC.Build: returns the window pieces, or nil and the error text (nothing half drawn stays visible).
+function FC.BuildDU(frame)
+  FC.partialDU = nil
+  local ok, res = pcall(BuildDU, frame)
+  if ok then FC.duUI = res; return res end
+  FC.duError = tostring(res)
+  if FC.partialDU then for _, f in ipairs(FC.partialDU.made) do pcall(f.Hide, f) end end
+  FC.partialDU = nil
+  return nil, FC.duError
+end
+
 -- called by Theme.SetAnimated
 function FC.SetAnimated(on)
-  local ui = FC.ui
-  if not ui then return end
-  ui.driver:SetShown(on)
-  if not on then ui.Animate(0) end
+  for _, ui in ipairs({ FC.ui or false, FC.duUI or false }) do
+    if ui then
+      ui.driver:SetShown(on)
+      if not on then ui.Animate(0) end
+    end
+  end
 end
 
 ---------------------------------------------------------------- controls
@@ -434,11 +613,11 @@ function FC.Toggle(cb)
 end
 
 -- [ - 5 min + ] control: one rounded box with two dividers
-function FC.NewStepper(parent)
-  local f = CreateFrame("Frame", nil, parent); f:SetSize(486, 24)
+function FC.NewStepper(parent, boxX, width)
+  local f = CreateFrame("Frame", nil, parent); f:SetSize(width or 486, 24)
   f.lbl = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); f.lbl:SetPoint("LEFT", 0, 0)
   Font(f.lbl, 13); f.lbl:SetTextColor(TXT[1], TXT[2], TXT[3])
-  local box = CreateFrame("Frame", nil, f); box:SetSize(92, 24); box:SetPoint("LEFT", f, "LEFT", 300, 0)
+  local box = CreateFrame("Frame", nil, f); box:SetSize(92, 24); box:SetPoint("LEFT", f, "LEFT", boxX or 300, 0)
   local fill = Slice(box, "fc_disc.tga", "BACKGROUND", -6, 6, 0); fill.Color(0.07, 0.02, 0.17, 0.7)
   local ring = Slice(box, "fc_ring_s.tga", "BORDER", 1, 6, 0, true); ring.Color(PINK[1], PINK[2], PINK[3], 0.6)
   for _, x in ipairs({ 22, 70 }) do

@@ -21,6 +21,7 @@ def font(size, bold=False):
 
 
 def strip(s):
+    s = re.sub(r'\|H[^|]*\|h(.*?)\|h', r'\1', s)
     return re.sub(r'\|T.*?\|t', '', re.sub(r'\|r', '', re.sub(r'\|c[0-9a-fA-F]{8}', '', s)))
 
 
@@ -188,7 +189,7 @@ class Sim:
         runs = []
         pos = 0
         cur = None
-        for m in re.finditer(r'\|c([0-9a-fA-F]{2})([0-9a-fA-F]{6})|\|r|\|T.*?\|t', text):
+        for m in re.finditer(r'\|c([0-9a-fA-F]{2})([0-9a-fA-F]{6})|\|r|\|T.*?\|t|\|H[^|]*\|h|\|h', text):
             if m.start() > pos:
                 runs.append((text[pos:m.start()], cur))
             if m.group(0).startswith('|c'):
