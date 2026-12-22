@@ -1,16 +1,17 @@
 # Addon Suite 3000 - Changelog
 
-## Latest bundle
+## v2.0.0 - 2026-12-22
+- **Version management**: one `versions.json` is the source of truth. The release script stamps every addon's `## Version` and the bundle version `## X-Bundle-Version` (in `MageSuite.toc`), checks that this changelog has a heading for the bundle version, and builds the zips. In game, the Addon Suite 3000 window and minimap tooltip show the bundle version, every addon page shows its own version, and `/suite version` lists them all. The zip file name carries the bundle version, for example `AddonSuite3000-Bundle-v2.0.0.zip`, and the version is also inside, in the `.toc` files.
 - **New addon, Mage Trade 1.0**: when a trade window is open, a water button and a food button appear next to it, at the lower right. A button only shows if you carry that kind of conjured item. Click adds one stack to the trade, Shift-click fills all free trade slots, right-click switches to another type you carry (for example Conjured Spring Water to Conjured Water). The best type is picked first. Options: side of the window (right or left), button size. Commands: `/mt`, `/mt scan`, `/mt side left|right`, `/mt scale 1.2`. Listed in Addon Suite 3000 for mages.
 
-## Previous bundle
+## v1.9.1
 - **Mage Scrolls 1.9.1**: when the bank helper can't move scrolls, it now says why, quoting the game's own message. New command `/scrolls trim` lists every scroll stack in your bags, which ones count as over the limit, and which bank bags it sees. Use it to find out why "Store extra" does nothing.
 
-## Previous bundle
+## v1.9
 - **Mage Scrolls 1.9**: never more than 5 of a scroll in your bags. The bank helper has a new "Store extra" row, and "Do all" now includes it: anything over the limit goes into the bank, taken from your smallest stack first. In the scroll list, a stack over the limit shows an orange "(N over)" so you can spot it away from the bank. The limit is the existing "restock to" setting (default 5).
 - Repo: `.gitignore` extended to block game data, keys, tokens and passwords.
 
-## Previous bundle
+## v1.8
 - **Mage Scrolls 1.8**: the bank helper now opens every time you open the bank (it shows "Nothing to top up" when there is nothing to do). It detects more bank types and also hooks the bank window itself. New command `/scrolls bank` forces the helper open.
 - **Addon Suite 3000**: every leftover "Mage Suite" text (comments, notes) renamed to "Addon Suite 3000".
 - **All addons**: the `## Author` line was removed from every .toc file, and the zip contains no user or group IDs.

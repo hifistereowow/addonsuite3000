@@ -756,7 +756,7 @@ function MageScrolls_RegisterSuite()
   end
   MageSuite.Register("MageScrolls", {
     title = "Mage Scrolls", shortTitle = "Mage Scrolls",
-    icon = "Interface\\Icons\\INV_Scroll_03", version = "1.0",
+    icon = "Interface\\Icons\\INV_Scroll_03", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageScrolls", "Version") or nil end)(),
     notes = "A scroll button lists every deciphered mage scroll in your bags (click to use) and every undeciphered one (click to decipher with Comprehend Scroll). Green number: ready to use. Orange number: to decipher.",
     commands = { "/scrolls  (or /msc)  - open the list", "/scrolls scan  - rescan bags", "/scrolls debug  - show how each scroll was read", "Shift+drag the scroll button to move it" },
     options = {

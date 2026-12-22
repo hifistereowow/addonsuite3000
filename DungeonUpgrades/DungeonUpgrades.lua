@@ -589,7 +589,7 @@ local function RegisterWithSuite()
   end
   MageSuite.Register("DungeonUpgrades", {
     title = "Dungeon Upgrades", shortTitle = "Dungeon Upgrades",
-    icon = "Interface\\Icons\\INV_Misc_Spyglass_03", version = "3.5",
+    icon = "Interface\\Icons\\INV_Misc_Spyglass_03", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("DungeonUpgrades", "Version") or nil end)(),
     notes = "Scores every dungeon drop against the gear you wear, groups the upgrades by slot and ranks the dungeons by how much you can expect per run.",
     open = function() if ui then ui:Show() end end,
     commands = { "/du  - open the window", "/du debug  - diagnostics", "/du weights  - list stat weights" },

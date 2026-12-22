@@ -206,7 +206,7 @@ end
 function MageTrade_RegisterSuite()
   MageSuite.Register("MageTrade", {
     title = "Trade Food and Water", shortTitle = "Trade Food and Water",
-    icon = "Interface\\Icons\\INV_Misc_Food_73CinnamonRoll", version = "1.0",
+    icon = "Interface\\Icons\\INV_Misc_Food_73CinnamonRoll", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageTrade", "Version") or nil end)(),
     notes = "When a trade window is open, buttons for your conjured water and conjured food appear next to it. One click puts a stack into the trade. A button only shows if you carry that kind.",
     commands = { "/mt  - status", "/mt scan  - list the conjured items found in your bags", "/mt side left|right", "/mt scale 1.2" },
     options = {

@@ -343,7 +343,7 @@ RegisterWithSuite = function()
   MageSuiteBarUnlocked = false
   MageSuite.Register("MageSheepFocus", {
     title = "Sheep Focus", shortTitle = "Sheep Focus",
-    icon = "Interface\\Icons\\Spell_Nature_Polymorph", version = "2.1",
+    icon = "Interface\\Icons\\Spell_Nature_Polymorph", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageSheepFocus", "Version") or nil end)(),
     notes = "One key focuses your target, Polymorphs it and returns you to your previous target. A second key re-sheeps the focus. An animated sheep icon with a countdown and alerts tell you when the sheep breaks.",
     commands = { "/msf  - help", "/msf macro  - create the SheepFocus and SheepAgain macros", "/msf unlock | lock  - move the sheep icon", "/msf test  - fake timer" },
     options = {

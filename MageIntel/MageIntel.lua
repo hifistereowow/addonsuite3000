@@ -375,7 +375,7 @@ function MageIntel_RegisterSuite()
   opts[#opts + 1] = { type = "button", label = "Check group now", func = function() Update(); if ui.f and not ui.f:IsShown() then say("everyone is buffed") end end }
   MageSuite.Register("MageIntel", {
     title = "Intellect Buffs", shortTitle = "Intellect Buffs",
-    icon = "Interface\\Icons\\Spell_Holy_MagicalSentry", version = "1.0",
+    icon = "Interface\\Icons\\Spell_Holy_MagicalSentry", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageIntel", "Version") or nil end)(),
     notes = "Watches Arcane Intellect and Arcane Brilliance on you and your group, skips classes that do not use mana, warns you when someone needs a rebuff and gives you one button to cast it.",
     commands = { "/intel  (or /mi)  - status", "/mi check", "/mi list  - who is tracked", "Shift+drag the window to move it" },
     options = opts,

@@ -335,7 +335,7 @@ end)
 function MageGems_RegisterSuite()
   MageSuite.Register("MageGems", {
     title = "Mana Gems", shortTitle = "Mana Gems",
-    icon = "Interface\\Icons\\INV_Misc_Gem_Variety_02", version = "1.7",
+    icon = "Interface\\Icons\\INV_Misc_Gem_Variety_02", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageGems", "Version") or nil end)(),
     notes = "One button conjures every mana gem you are missing. It shows how many are missing and whether your mana is enough for all of them, and hides when every gem is in your bags.",
     commands = { "/mg  - status and help", "/mg debug  - gem diagnostics", "/mg scale 1.2", "/mg reset  - reset position", "Shift+drag the button to move it" },
     options = {

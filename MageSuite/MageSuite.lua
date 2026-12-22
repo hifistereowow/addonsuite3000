@@ -22,7 +22,12 @@
 --   end
 
 MageSuite = MageSuite or {}
+local function Meta(name, key)
+  local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata
+  return f and f(name, key) or nil
+end
 local Suite = MageSuite
+Suite.bundleVersion = Meta("MageSuite", "X-Bundle-Version") or Meta("MageSuite", "Version")
 Suite.registry, Suite.order = {}, {}
 
 local SUITE_ID = "_suite"
@@ -287,7 +292,7 @@ local function BuildWindow()
   if TH then TH.Skin(frame) end
 
   local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("TOP", 0, -16); title:SetText("Addon Suite 3000")
+  title:SetPoint("TOP", 0, -16); title:SetText("Addon Suite 3000" .. (Suite.bundleVersion and ("  |cff888888v" .. Suite.bundleVersion .. "|r") or ""))
   if TH then TH.Title(title) end
   if TH then TH.CloseButton(frame) else CreateFrame("Button", nil, frame, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -6, -6) end
 
@@ -363,7 +368,7 @@ local function BuildMinimap()
   end)
   b:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("Addon Suite 3000", 1, 0.82, 0)
+    GameTooltip:SetText("Addon Suite 3000" .. (Suite.bundleVersion and ("  v" .. Suite.bundleVersion) or ""), 1, 0.82, 0)
     for _, id in ipairs(Suite.order) do GameTooltip:AddLine(Suite.registry[id].title, 0.9, 0.9, 0.9) end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Click: open / close", 1, 1, 1)
@@ -399,12 +404,18 @@ SlashCmdList["MAGESUITE"] = function(msg)
   elseif msg == "minimap" then
     local m = db().minimap; m.hide = not m.hide
     if Suite.minimap then Suite.minimap:SetShown(not m.hide) end
+  elseif msg == "version" or msg == "versions" then
+    print("|cff69ccf0Addon Suite 3000|r: bundle v" .. tostring(Suite.bundleVersion))
+    for _, id in ipairs(Suite.order) do
+      local d = Suite.registry[id]
+      print(("  %s  v%s"):format(d.title, tostring(d.version or "?")))
+    end
   elseif msg == "list" then
     for _, id in ipairs(Suite.order) do print("|cff69ccf0Addon Suite 3000|r: " .. Suite.registry[id].title) end
   else
     for _, id in ipairs(Suite.order) do
       if id:lower() == msg or Suite.registry[id].title:lower() == msg then Suite.Open(id) return end
     end
-    print("|cff69ccf0Addon Suite 3000|r: /suite  |  /suite minimap  |  /suite list  |  /suite <addon name>")
+    print("|cff69ccf0Addon Suite 3000|r: /suite  |  /suite minimap  |  /suite list  |  /suite version  |  /suite <addon name>")
   end
 end
