@@ -136,9 +136,10 @@ local function MakeButton(kind, label)
     local list = state.types[self.kind]
     if #list == 0 then
       if btn == "LeftButton" then say("no conjured " .. self.kind .. " in your bags. Right-click the button to conjure some.") end
-      return                                -- right-click on an empty button casts the conjure spell (secure attribute)
+      return
     end
-    if btn == "RightButton" then
+    if btn == "RightButton" then          -- plain right-click casts the conjure spell (secure attribute)
+      if not (IsShiftKeyDown and IsShiftKeyDown()) then return end
       if #list > 1 then state.pick[self.kind] = state.pick[self.kind] % #list + 1; ui.Refresh() end
       return
     end
@@ -159,8 +160,8 @@ local function MakeButton(kind, label)
   b:SetScript("OnEnter", function(self)
     local e = state.types[self.kind][state.pick[self.kind]]
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    local spell = CONJURE[self.kind]
     if not e then
-      local spell = CONJURE[self.kind]
       GameTooltip:SetText("No conjured " .. self.kind .. " in your bags")
       if SpellInfo(spell) then
         GameTooltip:AddLine("Right-click: cast " .. spell .. " (highest rank you know)", 0.4, 1, 0.8)
@@ -175,7 +176,8 @@ local function MakeButton(kind, label)
     GameTooltip:AddLine(e.total .. " in your bags (" .. #e.stacks .. " stack" .. (#e.stacks == 1 and "" or "s") .. ")", 1, 1, 1)
     GameTooltip:AddLine("Click: add one stack to the trade", 0.4, 1, 0.8)
     GameTooltip:AddLine("Shift-click: fill all free trade slots", 0.4, 1, 0.8)
-    if #state.types[self.kind] > 1 then GameTooltip:AddLine("Right-click: other type (" .. #state.types[self.kind] .. " in bags)", 0.7, 0.7, 1) end
+    GameTooltip:AddLine("Right-click: conjure more (" .. spell .. ", highest rank)", 0.4, 1, 0.8)
+    if #state.types[self.kind] > 1 then GameTooltip:AddLine("Shift-right-click: other type (" .. #state.types[self.kind] .. " in bags)", 0.7, 0.7, 1) end
     GameTooltip:Show()
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -225,11 +227,8 @@ function ui.Refresh()
       b:SetBackdropBorderColor(0.45, 0.45, 0.5, 1)
     end
     if not locked then          -- secure attributes can't change in combat; redone when combat ends
-      if e then
-        b:SetAttribute("type2", nil); b:SetAttribute("spell2", nil)
-      else
-        b:SetAttribute("type2", "spell"); b:SetAttribute("spell2", CONJURE[k])
-      end
+      b:SetAttribute("type2", "spell"); b:SetAttribute("spell2", CONJURE[k])       -- right-click always conjures
+      b:SetAttribute("shift-type2", "macro"); b:SetAttribute("shift-macrotext2", "")  -- shift+right-click only switches type
     end
   end
   if not locked then state.dirty = false end
@@ -253,7 +252,7 @@ function MageTrade_RegisterSuite()
   MageSuite.Register("MageTrade", {
     title = "Trade Food and Water", shortTitle = "Trade Food and Water",
     icon = "Interface\\Icons\\INV_Misc_Food_73CinnamonRoll", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageTrade", "Version") or nil end)(),
-    notes = "When a trade window is open, a water button and a food button always appear next to it. Left-click puts a stack into the trade. With none of that kind in your bags, right-click casts the highest rank of Conjure Water or Conjure Food.",
+    notes = "When a trade window is open, a water button and a food button always appear next to it. Left-click puts a stack into the trade. Right-click always casts the highest rank of Conjure Water or Conjure Food.",
     commands = { "/mt  - status", "/mt scan  - list the conjured items found in your bags", "/mt side left|right", "/mt scale 1.2" },
     options = {
       { type = "header", label = "Trade buttons" },
@@ -264,7 +263,7 @@ function MageTrade_RegisterSuite()
       { type = "stepper", label = "Button size", min = 60, max = 200, step = 10, fmt = "%d%%",
         get = function() return math.floor(Opt("scale") * 100 + 0.5) end,
         set = function(v) MageTradeDB.scale = v / 100; Place() end },
-      { type = "text", label = "Click = one stack. Shift-click = fill all free trade slots. Right-click = switch to another type you carry, or, when you carry none, conjure it (highest rank)." },
+      { type = "text", label = "Click = one stack. Shift-click = fill all free trade slots. Right-click = conjure more (highest rank you know). Shift-right-click = switch to another type you carry." },
     },
   })
 end

@@ -1,5 +1,8 @@
 # Addon Suite 3000 - Changelog
 
+## v2.2.1 - 2026-12-22
+- **Mage Trade 1.1.1, right-click always conjures**: right-click on the water or food button now always casts Conjure Water or Conjure Food (highest rank you know), whether or not you already carry some. Switching between types you carry moved to Shift + right-click.
+
 ## v2.2.0 - 2026-12-22
 - **Changelog button in Addon Suite 3000**: new "Changelog" button at the top right of the suite window. It shows what is new in the current version in full, and the titles of the earlier releases below. It is generated from `CHANGELOG.md` when the zip is built, so it always matches the version you have. A red "NEW" shows on the button until you have looked at the current version. Also available as `/suite changelog`. (Mage Suite 1.8)
 - **Mage Trade 1.1, buttons always show**: the water and food buttons now appear every time a trade window is open, also when your bags hold none. An empty button is greyed out and shows a zero.
