@@ -1,6 +1,9 @@
 # Addon Suite 3000 - Changelog
 
 ## Latest bundle
+- **Mage Scrolls 1.9.1**: when the bank helper can't move scrolls, it now says why, quoting the game's own message. New command `/scrolls trim` lists every scroll stack in your bags, which ones count as over the limit, and which bank bags it sees. Use it to find out why "Store extra" does nothing.
+
+## Previous bundle
 - **Mage Scrolls 1.9**: never more than 5 of a scroll in your bags. The bank helper has a new "Store extra" row, and "Do all" now includes it: anything over the limit goes into the bank, taken from your smallest stack first. In the scroll list, a stack over the limit shows an orange "(N over)" so you can spot it away from the bank. The limit is the existing "restock to" setting (default 5).
 - Repo: `.gitignore` extended to block game data, keys, tokens and passwords.
 

@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Mage Scrolls
 ## Notes: A scroll button that lists the mage scrolls in your bags (click to use) and the undeciphered ones (click to decipher with Comprehend Scroll).
-## Version: 1.9
+## Version: 1.9.1
 ## OptionalDeps: MageSuite
 ## SavedVariables: MageScrollsDB
 MageScrolls.lua

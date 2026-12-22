@@ -569,6 +569,7 @@ local function Run(kinds)
   if running or not bankOpen or InCombatLockdown() then return end
   running = true
   wipe(badBag)
+  B.lastErr = nil
   local moved, steps, stuck, lastTotal, why = 0, 0, 0, nil, nil
   local last
   if B.dlg then B.dlg.SetBusy(true) end
@@ -595,7 +596,8 @@ local function Run(kinds)
     steps = steps + 1
     if not m or stuck >= 3 or steps > 80 then
       ticker:Cancel(); running = false
-      say(moved > 0 and ("moved " .. moved .. " scroll(s)." .. (why and (" Stopped: " .. why .. ".") or "")) or ("nothing moved" .. (why and (": " .. why) or "")))
+      say(moved > 0 and ("moved " .. moved .. " scroll(s)." .. (why and (" Stopped: " .. why .. ".") or "")) or ("nothing moved" .. (why and (": " .. why) or "") .. (B.lastErr and (" - game said: " .. tostring(B.lastErr)) or "")))
+      B.lastErr = nil
       if RefreshDialog then RefreshDialog() end
       Later(0.3)
       return
@@ -714,7 +716,7 @@ end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "SKILL_LINES_CHANGED", "SPELLS_CHANGED", "PLAYER_EQUIPMENT_CHANGED",
-                     "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
+                     "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "UI_ERROR_MESSAGE" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 local function IsBanker(t)
@@ -723,7 +725,8 @@ local function IsBanker(t)
   return t == E.Banker or (E.AccountBanker and t == E.AccountBanker) or (E.CharacterBanker and t == E.CharacterBanker) or (E.GuildBanker and false)
 end
 B.lastType = nil
-ev:SetScript("OnEvent", function(_, event, arg1)
+ev:SetScript("OnEvent", function(_, event, arg1, arg2)
+  if event == "UI_ERROR_MESSAGE" then if running then B.lastErr = arg2 or arg1 end return end
   if event == "BANKFRAME_OPENED" then BankOpened(); return
   elseif event == "BANKFRAME_CLOSED" then BankClosed(); return
   elseif event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then B.lastType = arg1; if IsBanker(arg1) then BankOpened() end return
@@ -807,6 +810,13 @@ SlashCmdList.MAGESCROLLS = function(msg)
         end
       end
     end
+    return
+  end
+  if msg == "trim" or msg == "debug2" then
+    local plan = Compute()
+    say(("limit %d, over: %d scroll(s) in %d kind(s); bank bags: %s"):format(Opt("restockTo"), plan.nTrim, #plan.trim, table.concat(plan.bank, ",")))
+    for _, j in ipairs(plan.trim) do say(("  over: %s x%d"):format(j.name or j.id, j.need)) end
+    for _, e in ipairs(plan.inBags) do say(("  bag %d slot %d: %s x%d fits=%s"):format(e.bag, e.slot, e.name or e.id, e.count, tostring(e.fits))) end
     return
   end
   if msg == "bank" then
