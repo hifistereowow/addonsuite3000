@@ -1,5 +1,8 @@
 # Addon Suite 3000 - Changelog
 
+## v2.0.1 - 2026-12-22
+- **CurseForge packaging fix**: the packager stopped with "Could not extract api versions in TOC files" because the repo had no `AddonSuite3000/AddonSuite3000.toc`. Added a small `AddonSuite3000.toc` at the repo root (a load-on-demand info entry that loads nothing, versioned with the bundle) and excluded `versions.json` and `release.py` from the package. No addon code changed.
+
 ## v2.0.0 - 2026-12-22
 - **Version management**: one `versions.json` is the source of truth. The release script stamps every addon's `## Version` and the bundle version `## X-Bundle-Version` (in `MageSuite.toc`), checks that this changelog has a heading for the bundle version, and builds the zips. In game, the Addon Suite 3000 window and minimap tooltip show the bundle version, every addon page shows its own version, and `/suite version` lists them all. The zip file name carries the bundle version, for example `AddonSuite3000-Bundle-v2.0.0.zip`, and the version is also inside, in the `.toc` files.
 - **New addon, Mage Trade 1.0**: when a trade window is open, a water button and a food button appear next to it, at the lower right. A button only shows if you carry that kind of conjured item. Click adds one stack to the trade, Shift-click fills all free trade slots, right-click switches to another type you carry (for example Conjured Spring Water to Conjured Water). The best type is picked first. Options: side of the window (right or left), button size. Commands: `/mt`, `/mt scan`, `/mt side left|right`, `/mt scale 1.2`. Listed in Addon Suite 3000 for mages.

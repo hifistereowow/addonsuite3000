@@ -12,12 +12,16 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 VF = os.path.join(ROOT, "versions.json")
 BUNDLE_ZIP = "AddonSuite3000-Bundle-v{v}.zip"   # the bundle version is part of the file name and also inside the .toc files
 REPO_ZIP = "AddonSuite3000-Repo-v{v}.zip"
-REPO_FILES = [".gitignore", ".pkgmeta", "README.md", "CHANGELOG.md", "versions.json", "release.py"]
+REPO_FILES = [".gitignore", ".pkgmeta", "README.md", "CHANGELOG.md", "versions.json", "release.py", "AddonSuite3000.toc"]
 
 def load(): return json.load(open(VF))
 def save(v): json.dump(v, open(VF, "w"), indent=2); open(VF, "a").write("\n")
 
 def stamp(v):
+    # the repo root needs its own .toc: the CurseForge packager looks for <package-as>/<package-as>.toc
+    p = os.path.join(ROOT, "AddonSuite3000.toc")
+    t = open(p, encoding="utf-8").read()
+    open(p, "w", encoding="utf-8", newline="\n").write(re.sub(r"^## Version:.*$", "## Version: " + v["bundle"], t, flags=re.M))
     for a, ver in v["addons"].items():
         p = os.path.join(ROOT, a, a + ".toc")
         t = open(p, encoding="utf-8").read()

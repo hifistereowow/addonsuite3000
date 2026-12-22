@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: Addon Suite 3000 (bundle info)
+## Notes: Version and license information for the Addon Suite 3000 bundle. It loads nothing. The addons are the folders next to this one.
+## Version: 2.0.1
+## LoadOnDemand: 1

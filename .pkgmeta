@@ -13,6 +13,8 @@ move-folders:
 ignore:
   - README.md
   - .gitignore
+  - versions.json
+  - release.py
 
 manual-changelog:
   filename: CHANGELOG.md
