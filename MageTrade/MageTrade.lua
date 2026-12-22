@@ -1,6 +1,7 @@
 -- MageTrade: while a trade window is open, show a water button and a food button next to it
 -- (lower right corner). Each click puts one stack of your conjured water / food into the trade.
---  * A button only appears if you carry that kind of conjured item.
+--  * Both buttons always show while trading. A button with nothing in your bags is greyed out; right-click
+--    on it casts Conjure Water / Conjure Food (highest rank you know), then left-click trades the new stack.
 --  * Left click: add one stack of the selected type.   Shift + left click: fill every free trade slot.
 --  * Right click: switch to the next type you carry (for example Conjured Water <-> Conjured Spring Water).
 -- Nothing runs per frame. The bags are only read when they change or a trade opens.
@@ -72,6 +73,18 @@ local function Scan()
   end
 end
 
+-- conjure spells: casting by name always uses the highest rank you know
+local CONJURE = { water = "Conjure Water", food = "Conjure Food" }
+local FALLBACK_ICON = { water = "Interface\\Icons\\INV_Drink_18", food = "Interface\\Icons\\INV_Misc_Food_33" }
+local function SpellInfo(name)
+  if C_Spell and C_Spell.GetSpellInfo then
+    local ok, i = pcall(C_Spell.GetSpellInfo, name)
+    if ok and type(i) == "table" then return i.name, i.iconID end
+  end
+  if GetSpellInfo then local n, _, ic = GetSpellInfo(name); return n, ic end
+end
+local function InCombat() return InCombatLockdown and InCombatLockdown() end
+
 -- trade slots -------------------------------------------------------------------------------------
 local usedAt = {}      -- slot -> time we dropped something there (the trade window updates a moment later)
 local function FreeTradeSlot()
@@ -102,7 +115,8 @@ local ui = {}
 local function Theme() return MageSuite and MageSuite.Theme end
 
 local function MakeButton(kind, label)
-  local b = CreateFrame("Button", "MageTradeButton" .. kind, ui.bar, "BackdropTemplate")
+  -- secure button: right-click can cast the conjure spell (only set while the bags hold none of that kind)
+  local b = CreateFrame("Button", "MageTradeButton" .. kind, ui.bar, "SecureActionButtonTemplate,BackdropTemplate")
   b:SetSize(44, 44)
   b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
   b:SetBackdropColor(0.07, 0.01, 0.16, 0.95); b:SetBackdropBorderColor(1, 0.25, 0.7, 1)
@@ -113,14 +127,17 @@ local function MakeButton(kind, label)
   b.tag = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.tag:SetPoint("TOP", b, "BOTTOM", 0, -2)
   b.tag:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE"); b.tag:SetText(label)
   b.kind = kind
-  b:RegisterForClicks("AnyDown")
-  b:SetScript("OnClick", function(self, btn, down)
-    if down == false then return end      -- one action per click, never both press and release
+  b:RegisterForClicks("AnyUp", "AnyDown")
+  b:HookScript("OnClick", function(self, btn, down)
+    if not down then return end           -- one action per click, never both press and release
     local now = GetTime()
     if self.lastClick and now - self.lastClick < 0.15 then return end
     self.lastClick = now
     local list = state.types[self.kind]
-    if #list == 0 then return end
+    if #list == 0 then
+      if btn == "LeftButton" then say("no conjured " .. self.kind .. " in your bags. Right-click the button to conjure some.") end
+      return                                -- right-click on an empty button casts the conjure spell (secure attribute)
+    end
     if btn == "RightButton" then
       if #list > 1 then state.pick[self.kind] = state.pick[self.kind] % #list + 1; ui.Refresh() end
       return
@@ -141,8 +158,19 @@ local function MakeButton(kind, label)
   end)
   b:SetScript("OnEnter", function(self)
     local e = state.types[self.kind][state.pick[self.kind]]
-    if not e then return end
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    if not e then
+      local spell = CONJURE[self.kind]
+      GameTooltip:SetText("No conjured " .. self.kind .. " in your bags")
+      if SpellInfo(spell) then
+        GameTooltip:AddLine("Right-click: cast " .. spell .. " (highest rank you know)", 0.4, 1, 0.8)
+        GameTooltip:AddLine("Then left-click to add the stack to the trade", 0.4, 1, 0.8)
+      else
+        GameTooltip:AddLine("You have not learned " .. spell .. " yet.", 1, 0.5, 0.5)
+      end
+      GameTooltip:Show()
+      return
+    end
     GameTooltip:SetText(e.name)
     GameTooltip:AddLine(e.total .. " in your bags (" .. #e.stacks .. " stack" .. (#e.stacks == 1 and "" or "s") .. ")", 1, 1, 1)
     GameTooltip:AddLine("Click: add one stack to the trade", 0.4, 1, 0.8)
@@ -180,24 +208,38 @@ end
 
 function ui.Refresh()
   if not ui.bar then return end
+  local locked = InCombat()
+  if locked then state.dirty = true end
   for _, k in ipairs({ "water", "food" }) do
     local b = ui[k]
     local e = state.types[k][state.pick[k]]
+    local label = k == "water" and "Water" or "Food"
     if e then
-      b.icon:SetTexture(e.icon); b.count:SetText(e.total); b.tag:SetShown(true)
-      b:SetShown(true)
-      b.tag:SetText((k == "water" and "Water" or "Food") .. (#state.types[k] > 1 and (" " .. state.pick[k] .. "/" .. #state.types[k]) or ""))
+      b.icon:SetTexture(e.icon); b.icon:SetDesaturated(false); b.count:SetText(e.total)
+      b.tag:SetText(label .. (#state.types[k] > 1 and (" " .. state.pick[k] .. "/" .. #state.types[k]) or ""))
+      b:SetBackdropBorderColor(1, 0.25, 0.7, 1)
     else
-      b:SetShown(false)
+      local _, spellIcon = SpellInfo(CONJURE[k])
+      b.icon:SetTexture(spellIcon or FALLBACK_ICON[k]); b.icon:SetDesaturated(true); b.count:SetText("0")
+      b.tag:SetText(label .. " (empty)")
+      b:SetBackdropBorderColor(0.45, 0.45, 0.5, 1)
+    end
+    if not locked then          -- secure attributes can't change in combat; redone when combat ends
+      if e then
+        b:SetAttribute("type2", nil); b:SetAttribute("spell2", nil)
+      else
+        b:SetAttribute("type2", "spell"); b:SetAttribute("spell2", CONJURE[k])
+      end
     end
   end
+  if not locked then state.dirty = false end
 end
 
 local tradeOpen = false
 local function Update()
   if not Opt("enabled") or not tradeOpen then if ui.bar then ui.bar:Hide() end return end
   Build(); Scan(); Place(); ui.Refresh()
-  ui.bar:SetShown(#state.types.water > 0 or #state.types.food > 0)
+  ui.bar:Show()                                   -- always shown while trading, even with empty bags
 end
 
 local timerSet = false
@@ -211,7 +253,7 @@ function MageTrade_RegisterSuite()
   MageSuite.Register("MageTrade", {
     title = "Trade Food and Water", shortTitle = "Trade Food and Water",
     icon = "Interface\\Icons\\INV_Misc_Food_73CinnamonRoll", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageTrade", "Version") or nil end)(),
-    notes = "When a trade window is open, buttons for your conjured water and conjured food appear next to it. One click puts a stack into the trade. A button only shows if you carry that kind.",
+    notes = "When a trade window is open, a water button and a food button always appear next to it. Left-click puts a stack into the trade. With none of that kind in your bags, right-click casts the highest rank of Conjure Water or Conjure Food.",
     commands = { "/mt  - status", "/mt scan  - list the conjured items found in your bags", "/mt side left|right", "/mt scale 1.2" },
     options = {
       { type = "header", label = "Trade buttons" },
@@ -222,13 +264,13 @@ function MageTrade_RegisterSuite()
       { type = "stepper", label = "Button size", min = 60, max = 200, step = 10, fmt = "%d%%",
         get = function() return math.floor(Opt("scale") * 100 + 0.5) end,
         set = function(v) MageTradeDB.scale = v / 100; Place() end },
-      { type = "text", label = "Click = one stack. Shift-click = fill all free trade slots. Right-click = switch to another type of water or food you carry." },
+      { type = "text", label = "Click = one stack. Shift-click = fill all free trade slots. Right-click = switch to another type you carry, or, when you carry none, conjure it (highest rank)." },
     },
   })
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_LOGIN", "TRADE_SHOW", "TRADE_CLOSED", "BAG_UPDATE_DELAYED", "TRADE_PLAYER_ITEM_CHANGED" }) do
+for _, e in ipairs({ "PLAYER_LOGIN", "TRADE_SHOW", "TRADE_CLOSED", "BAG_UPDATE_DELAYED", "TRADE_PLAYER_ITEM_CHANGED", "PLAYER_REGEN_ENABLED" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, event)
@@ -239,6 +281,8 @@ ev:SetScript("OnEvent", function(_, event)
     tradeOpen = true; wipe(usedAt); Update()
   elseif event == "TRADE_CLOSED" then
     tradeOpen = false; if ui.bar then ui.bar:Hide() end
+  elseif event == "PLAYER_REGEN_ENABLED" then
+    if tradeOpen and state.dirty then Later() end
   elseif tradeOpen then
     Later()
   end

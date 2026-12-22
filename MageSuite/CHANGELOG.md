@@ -1,5 +1,10 @@
 # Addon Suite 3000 - Changelog
 
+## v2.2.0 - 2026-12-22
+- **Changelog button in Addon Suite 3000**: new "Changelog" button at the top right of the suite window. It shows what is new in the current version in full, and the titles of the earlier releases below. It is generated from `CHANGELOG.md` when the zip is built, so it always matches the version you have. A red "NEW" shows on the button until you have looked at the current version. Also available as `/suite changelog`. (Mage Suite 1.8)
+- **Mage Trade 1.1, buttons always show**: the water and food buttons now appear every time a trade window is open, also when your bags hold none. An empty button is greyed out and shows a zero.
+- **Mage Trade 1.1, conjure from the button**: right-click on an empty water or food button casts Conjure Water or Conjure Food at the highest rank you know. When the stack is in your bags, left-click puts it into the trade. With items in your bags, right-click still switches to another type. (Can't change in combat; it updates when combat ends.)
+
 ## v2.1.1 - 2026-12-22
 - **Mage Trade 1.0.1, fix**: clicking a food or water button added two stacks to the trade instead of one. The button reacted to both the press and the release of the mouse button. It now reacts once per click.
 

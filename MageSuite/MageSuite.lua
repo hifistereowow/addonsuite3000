@@ -88,6 +88,7 @@ local function Def(id) return id == SUITE_ID and (Suite.builtin or BuiltIn()) or
 local W, H = 780, 500
 local LIST_W, PANE_X = 200, 235
 local frame, content, pane, listButtons = nil, nil, nil, {}
+local clog, clogBtn          -- changelog overlay and its header button
 local widgets = {}          -- active control widgets (for Update)
 local pool = { fs = {}, toggle = {}, stepper = {}, choice = {}, button = {} }
 local used = { fs = 0, toggle = 0, stepper = 0, choice = 0, button = 0 }
@@ -237,6 +238,7 @@ local function Layout(def)
 end
 
 local function Select(id)
+  if clog then clog:Hide() end
   selected = id
   db().selected = id
   for _, b in ipairs(listButtons) do b.sel:SetShown(b.id == id) end
@@ -276,6 +278,62 @@ local function RebuildList()
 end
 Suite.RefreshList = RebuildList
 
+
+---------------------------------------------------------------- changelog view
+local function Colorize(s)
+  s = s:gsub("%*%*(.-)%*%*", "|cff7fe3ff%1|r")
+  s = s:gsub("`(.-)`", "|cffffd200%1|r")
+  return s
+end
+
+local function ChangelogText()
+  local log = Suite.changelog
+  if not log or #log == 0 then return "No changelog found." end
+  local out = {}
+  for i, r in ipairs(log) do
+    if i == 1 then
+      out[#out + 1] = "|cffffd200What's new in v" .. r.v .. "|r" .. (r.date and ("   |cff888888" .. r.date .. "|r") or "") .. "\n"
+      for _, it in ipairs(r.items) do out[#out + 1] = "|cff69ccf0*|r " .. Colorize(it) .. "\n" end
+      if #log > 1 then out[#out + 1] = "|cffffd200Earlier releases|r\n" end
+    else
+      out[#out + 1] = "|cffffffffv" .. r.v .. "|r" .. (r.date and ("   |cff888888" .. r.date .. "|r") or "")
+      for _, it in ipairs(r.items) do
+        local lead = it:match("^%*%*(.-)%*%*") or it:sub(1, 70)
+        out[#out + 1] = "   |cff69ccf0*|r " .. lead
+      end
+      out[#out + 1] = ""
+    end
+  end
+  return table.concat(out, "\n")
+end
+
+local function MarkChangelog()
+  if not clogBtn then return end
+  local seen = db().seenLog == Suite.bundleVersion
+  clogBtn:SetText(seen and "Changelog" or "Changelog |cffff5050NEW|r")
+  StyleBtn(clogBtn, 90)
+end
+
+local function BuildChangelog()
+  clog = CreateFrame("Frame", nil, frame)
+  clog:SetPoint("TOPLEFT", pane, "TOPLEFT", -6, 4); clog:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 6, -4)
+  clog:SetFrameLevel(frame:GetFrameLevel() + 20)
+  clog.bg = clog:CreateTexture(nil, "BACKGROUND"); clog.bg:SetAllPoints(); clog.bg:SetColorTexture(0.06, 0.05, 0.1, 0.97)
+  clog:EnableMouse(true); clog:EnableMouseWheel(true)
+  local clip = CreateFrame("Frame", nil, clog); clip:SetPoint("TOPLEFT", 6, -4); clip:SetPoint("BOTTOMRIGHT", -6, 4)
+  clip:SetClipsChildren(true)
+  local text = clip:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  text:SetPoint("TOPLEFT", 0, 0); text:SetWidth(W - PANE_X - 48)
+  text:SetJustifyH("LEFT"); text:SetJustifyV("TOP"); text:SetSpacing(2)
+  clog.text, clog.clip, clog.scroll = text, clip, 0
+  clog:SetScript("OnMouseWheel", function(self, delta)
+    local maxScroll = math.max(0, text:GetStringHeight() - clip:GetHeight() + 10)
+    self.scroll = math.max(0, math.min(maxScroll, self.scroll - delta * 40))
+    text:ClearAllPoints(); text:SetPoint("TOPLEFT", 0, self.scroll)
+  end)
+  clog:Hide()
+end
+
 local function BuildWindow()
   frame = CreateFrame("Frame", "MageSuiteFrame", UIParent, "BackdropTemplate")
   frame:SetSize(W, H); frame:SetPoint("CENTER")
@@ -295,6 +353,15 @@ local function BuildWindow()
   title:SetPoint("TOP", 0, -16); title:SetText("Addon Suite 3000" .. (Suite.bundleVersion and ("  |cff888888v" .. Suite.bundleVersion .. "|r") or ""))
   if TH then TH.Title(title) end
   if TH then TH.CloseButton(frame) else CreateFrame("Button", nil, frame, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -6, -6) end
+
+  clogBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+  clogBtn:SetHeight(22); clogBtn:SetPoint("TOPRIGHT", -38, -6)
+  clogBtn:SetScript("OnClick", function() Suite.ShowChangelog() end)
+  clogBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText("What's new in this version"); GameTooltip:Show()
+  end)
+  clogBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  MarkChangelog()
 
   local sep = frame:CreateTexture(nil, "ARTWORK")
   sep:SetColorTexture(1, 0.82, 0, 0.3); sep:SetWidth(1)
@@ -322,6 +389,21 @@ local function BuildWindow()
   local ok = false
   for _, id in ipairs(ids) do if id == want then ok = true end end
   Select(ok and want or ids[1])
+end
+
+function Suite.ShowChangelog(on)
+  if not frame then BuildWindow() end
+  if not clog then BuildChangelog() end
+  if on == nil then on = not clog:IsShown() end
+  if on then
+    clog.text:SetText(ChangelogText())
+    clog.scroll = 0; clog.text:ClearAllPoints(); clog.text:SetPoint("TOPLEFT", 0, 0)
+    clog:Show()
+    db().seenLog = Suite.bundleVersion
+    MarkChangelog()
+  else
+    clog:Hide()
+  end
 end
 
 function Suite.Toggle()
@@ -410,12 +492,14 @@ SlashCmdList["MAGESUITE"] = function(msg)
       local d = Suite.registry[id]
       print(("  %s  v%s"):format(d.title, tostring(d.version or "?")))
     end
+  elseif msg == "changelog" or msg == "changes" or msg == "new" then
+    Suite.Open(); Suite.ShowChangelog(true)
   elseif msg == "list" then
     for _, id in ipairs(Suite.order) do print("|cff69ccf0Addon Suite 3000|r: " .. Suite.registry[id].title) end
   else
     for _, id in ipairs(Suite.order) do
       if id:lower() == msg or Suite.registry[id].title:lower() == msg then Suite.Open(id) return end
     end
-    print("|cff69ccf0Addon Suite 3000|r: /suite  |  /suite minimap  |  /suite list  |  /suite version  |  /suite <addon name>")
+    print("|cff69ccf0Addon Suite 3000|r: /suite  |  /suite minimap  |  /suite list  |  /suite version  |  /suite changelog  |  /suite <addon name>")
   end
 end
