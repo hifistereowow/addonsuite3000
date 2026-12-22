@@ -6,13 +6,21 @@
   python3 release.py bundle <ver> [date]    change the bundle version
   python3 release.py build                  stamp the .toc files, check the changelog, build both zips
 """
-import json, re, sys, os, zipfile, datetime
+import json, re, sys, os, zipfile, datetime, glob
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 VF = os.path.join(ROOT, "versions.json")
 BUNDLE_ZIP = "AddonSuite3000-Bundle-v{v}.zip"   # the bundle version is part of the file name and also inside the .toc files
 REPO_ZIP = "AddonSuite3000-Repo-v{v}.zip"
-REPO_FILES = [".gitignore", ".pkgmeta", "README.md", "CHANGELOG.md", "versions.json", "release.py", "AddonSuite3000.toc", "assets/readme-banner.png"]
+REPO_FILES = [".gitignore", ".gitattributes", ".pkgmeta", "README.md", "CHANGELOG.md", "versions.json", "release.py", "AddonSuite3000.toc", "assets/readme-banner.png"]
+# development material that lives in the repo only (the CurseForge package ignores it, see .pkgmeta)
+REPO_DEV = ["art/make_media.py", "art/export/*", "tools/*.py", "tools/*.lua", "tools/*.md"]
+
+def repo_dev():
+    out = []
+    for pat in REPO_DEV:
+        out += sorted(glob.glob(os.path.join(ROOT, pat)))
+    return [os.path.relpath(p, ROOT).replace(os.sep, "/") for p in out]
 
 def load(): return json.load(open(VF))
 def save(v): json.dump(v, open(VF, "w"), indent=2); open(VF, "a").write("\n")
@@ -46,6 +54,10 @@ def check(v):
             for f in fs:
                 txt = open(os.path.join(dp, f), encoding="utf-8", errors="ignore").read()
                 if bad.search(txt): sys.exit("possible private data in %s/%s" % (os.path.relpath(dp, ROOT), f))
+    for rel in repo_dev():                       # the development files that go into the repo get the same check
+        if rel.lower().endswith((".py", ".lua", ".md", ".json")):
+            txt = open(os.path.join(ROOT, rel), encoding="utf-8", errors="ignore").read()
+            if bad.search(txt): sys.exit("possible private data in " + rel)
 
 def genlog():
     """MageSuite/ChangelogData.lua: the newest releases from CHANGELOG.md, shown by the Changelog button in the suite window."""
@@ -85,7 +97,7 @@ def build(v):
         out = os.path.join(ROOT, name)
         with zipfile.ZipFile(out, "w") as z:
             if extra:
-                for f in REPO_FILES:
+                for f in REPO_FILES + repo_dev():
                     if os.path.exists(os.path.join(ROOT, f)): add(z, os.path.join(ROOT, f), f)
             for a in folders:
                 for p in files_of(a): add(z, p, os.path.relpath(p, ROOT).replace(os.sep, "/"))

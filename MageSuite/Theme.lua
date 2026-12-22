@@ -15,6 +15,7 @@ function T.Enabled() return not (MageSuiteDB and MageSuiteDB.theme == false) end
 function T.Animated() return not (MageSuiteDB and MageSuiteDB.animate == false) end
 function T.SetAnimated(on)
   for f in pairs(T.skinned or {}) do if f.animDriver then f.animDriver:SetShown(on) end end
+  if MageSuite.FirstClass and MageSuite.FirstClass.SetAnimated then MageSuite.FirstClass.SetAnimated(on) end
 end
 
 local function Gradient(tex, top, bottom, a)

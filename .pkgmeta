@@ -16,6 +16,9 @@ ignore:
   - versions.json
   - release.py
   - assets
+  - art
+  - tools
+  - .gitattributes
 
 manual-changelog:
   filename: CHANGELOG.md

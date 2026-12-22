@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Mage Intel
 ## Notes: Tracks Arcane Intellect / Brilliance on your group, skips classes that do not use mana, and tells you when to rebuff.
-## Version: 1.5
+## Version: 1.6
 ## OptionalDeps: MageSuite
 ## SavedVariables: MageIntelDB
 MageIntel.lua

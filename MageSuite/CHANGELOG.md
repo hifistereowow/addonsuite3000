@@ -1,5 +1,11 @@
 # Addon Suite 3000 - Changelog
 
+## v2.3.0 - 2026-12-22
+- **Addon Suite 3000 1.9, new "First Class" window style**: the suite window now shows a sunset drive scene behind frosted glass panels, with a glowing neon title, a mage in a convertible with a sheep on the seat next to them, palm trees, city lights and the setting sun. The scene moves: the palms sway, the sun rays turn, the road dashes run, the mage bobs, the scarf and the hat flutter and the neon title flickers now and then. "Animate the background" in the suite settings switches the motion off. The addon list, the page of every addon and all controls (switches, steppers, buttons, group chips, section headers, a scroll indicator) were restyled to match, and the Changelog button became a pill with a red "NEW" badge. The pictures are in the new `Media` folder of the Addon Suite 3000 addon (about 15 MB).
+- **Window style choice**: new "Window style" setting in the suite settings with First Class, Miami and Plain. The footer of the window has a small "Theme First Class" pill that switches the style with one click. A change needs a `/reload`, and a prompt offers to do it for you. The earlier Miami look is still there, also for the windows of the other addons. If the First Class look can't be built for any reason, the window falls back to the Miami look on its own and says so in chat.
+- **Mage Intel 1.6, raid group chips**: the eight tick boxes for the raid groups are now a row of eight chips, "Group 1" to "Group 8". Click a chip to switch that group on or off (lit means tracked). The settings and the `/mi groups` commands work as before. Addon pages can use a new "chips" row for a set of on/off choices.
+- Repo: the art pipeline (`art/make_media.py` with its source pictures) and the layout preview tools (`tools/`) are now in the repo. Neither is part of the CurseForge package.
+
 ## v2.2.1 - 2026-12-22
 - **Mage Trade 1.1.1, right-click always conjures**: right-click on the water or food button now always casts Conjure Water or Conjure Food (highest rank you know), whether or not you already carry some. Switching between types you carry moved to Shift + right-click.
 

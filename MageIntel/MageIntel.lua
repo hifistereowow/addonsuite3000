@@ -403,12 +403,14 @@ function MageIntel_RegisterSuite()
   opts[#opts + 1] = { type = "header", label = "Raid groups" }
   opts[#opts + 1] = { type = "toggle", label = "Only track the groups ticked below", tip = "In a raid, members of unticked groups are ignored. In a 5-man party nothing changes.",
     get = function() return Opt("groupFilter") end, set = function(v) MageIntelDB.groupFilter = v; Update() end }
+  local chips = {}
   for i = 1, 8 do
-    opts[#opts + 1] = { type = "toggle", label = "Group " .. i,
+    chips[i] = { label = "Group " .. i,
       get = function() local g = MageIntelDB and MageIntelDB.groups; return not (g and g[i] == false) end,
       set = function(v) MageIntelDB.groups = MageIntelDB.groups or {}; MageIntelDB.groups[i] = v; Update() end }
   end
-  opts[#opts + 1] = { type = "text", label = "The groups follow the raid roster. Your own group counts like any other." }
+  opts[#opts + 1] = { type = "chips", items = chips, perRow = 8 }
+  opts[#opts + 1] = { type = "text", label = "Click a group to switch it on or off. The groups follow the raid roster, your own group counts like any other." }
   opts[#opts + 1] = { type = "header", label = "Window" }
   opts[#opts + 1] = { type = "button", label = "Reset position", func = function()
       MageIntelDB.pos = nil

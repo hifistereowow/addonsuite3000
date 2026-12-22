@@ -16,7 +16,8 @@
 --         { type = "toggle",  label = "Enable x", tip = "...", get = function() return ... end, set = function(v) ... end },
 --         { type = "stepper", label = "Amount", min = 0, max = 10, step = 1, get = ..., set = ..., fmt = "%d" },
 --         { type = "choice",  label = "Mode", values = { "a", "b" }, get = ..., set = ... },
---         { type = "button",  label = "Do it", func = function() ... end },
+--         { type = "button",  label = "Do it", func = function() ... end, primary = true },   -- primary: filled pink button
+--         { type = "chips",   items = { { label = "Group 1", get = function() return true end, set = function(v) ... end }, ... }, perRow = 8 },
 --       },
 --     })
 --   end
@@ -31,9 +32,12 @@ Suite.bundleVersion = Meta("MageSuite", "X-Bundle-Version") or Meta("MageSuite",
 Suite.registry, Suite.order = {}, {}
 
 local SUITE_ID = "_suite"
+local FC = Suite.FirstClass            -- "First Class" window style (ThemeFC.lua)
+local fcui                             -- set while the First Class window is in use
 
 -- fit a button to its text; apply the neon skin when the theme is on
-local function StyleBtn(b, minW)
+local function StyleBtn(b, minW, kind)
+  if fcui then FC.Button(b, kind); FC.Fit(b, minW); return end
   local T = Suite.Theme
   if T and T.Enabled() then T.Button(b) end
   if T then T.Fit(b, minW) end
@@ -55,6 +59,33 @@ function Suite.Register(id, def)
   if Suite.RefreshList then Suite.RefreshList() end
 end
 
+local STYLE_NAMES = { "First Class", "Miami", "Plain" }
+local function StyleName()
+  local s = FC and FC.Style() or (db().theme == false and "plain" or "miami")
+  return s == "firstclass" and "First Class" or (s == "miami" and "Miami" or "Plain")
+end
+local function SetStyle(name)
+  if name == "Plain" then db().theme = false
+  else db().theme = true; db().style = (name == "Miami") and "miami" or "firstclass" end
+  print("|cff69ccf0Addon Suite 3000|r: window style set to " .. name .. ". Type /reload to apply it.")
+  if StaticPopup_Show then StaticPopup_Show("MAGESUITE_RELOAD") end
+  if Suite.styleBtn then Suite.styleBtn.SetStyleName(name) end
+end
+function Suite.CycleStyle()
+  local cur = StyleName()
+  for i, n in ipairs(STYLE_NAMES) do
+    if n == cur then SetStyle(STYLE_NAMES[i % #STYLE_NAMES + 1]); return end
+  end
+  SetStyle(STYLE_NAMES[1])
+end
+StaticPopupDialogs = StaticPopupDialogs or {}
+StaticPopupDialogs["MAGESUITE_RELOAD"] = {
+  text = "Addon Suite 3000: reload the interface now to apply the new window style?",
+  button1 = "Reload now", button2 = "Later",
+  OnAccept = function() ReloadUI() end,
+  timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+}
+
 local function BuiltIn()
   return {
     id = SUITE_ID, title = "Suite settings", icon = "Interface\\Icons\\INV_Misc_Gear_01",
@@ -64,10 +95,10 @@ local function BuiltIn()
       { type = "toggle", label = "Show minimap button",
         get = function() return not db().minimap.hide end,
         set = function(v) db().minimap.hide = not v; if Suite.minimap then Suite.minimap:SetShown(v) end end },
-      { type = "toggle", label = "Miami synthwave theme (needs /reload)",
-        get = function() return db().theme ~= false end,
-        set = function(v) db().theme = v; print("|cff69ccf0Addon Suite 3000|r: type /reload to apply the theme change.") end },
-      { type = "toggle", label = "Animate the background (driving toward the sun)",
+      { type = "choice", label = "Window style (needs /reload)", values = STYLE_NAMES,
+        tip = "First Class: sunset drive scene behind glass panels. Miami: the earlier neon look. Plain: no theme.",
+        get = StyleName, set = SetStyle },
+      { type = "toggle", label = "Animate the background",
         get = function() return db().animate ~= false end,
         set = function(v) db().animate = v; if Suite.Theme then Suite.Theme.SetAnimated(v) end end },
       { type = "button", label = "Reset minimap button position", func = function()
@@ -90,8 +121,8 @@ local LIST_W, PANE_X = 200, 235
 local frame, content, pane, listButtons = nil, nil, nil, {}
 local clog, clogBtn          -- changelog overlay and its header button
 local widgets = {}          -- active control widgets (for Update)
-local pool = { fs = {}, toggle = {}, stepper = {}, choice = {}, button = {} }
-local used = { fs = 0, toggle = 0, stepper = 0, choice = 0, button = 0 }
+local pool = { fs = {}, toggle = {}, stepper = {}, choice = {}, button = {}, hdr = {}, chip = {}, tag = {} }
+local used = { fs = 0, toggle = 0, stepper = 0, choice = 0, button = 0, hdr = 0, chip = 0, tag = 0 }
 local scrollY, contentH = 0, 0
 
 local function Acquire(kind, build)
@@ -128,30 +159,55 @@ end
 
 local function RefreshWidgets() for _, w in ipairs(widgets) do w.Update() end end
 
+-- plain group chip for the classic looks (First Class has its own, see ThemeFC.lua)
+local function ClassicChip(parent)
+  local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate"); b:SetSize(54, 24)
+  function b.SetSel(on)
+    local fs = b:GetFontString()
+    if fs then if on then fs:SetTextColor(0.3, 1, 0.5) else fs:SetTextColor(1, 0.82, 0) end end
+  end
+  if Suite.Theme and Suite.Theme.Enabled() then Suite.Theme.Button(b) end
+  return b
+end
+
 local function Layout(def)
   ReleaseAll()
-  local y = -4
+  local fc = fcui
+  local X0 = fc and FC.PANE.inset or 4
+  local TW = fc and 470 or 480                     -- width of text blocks
+  local y = fc and -(FC.PANE.top + 4) or -4
   local function place(obj, h, x)
-    obj:ClearAllPoints(); obj:SetPoint("TOPLEFT", content, "TOPLEFT", x or 4, y); y = y - h
+    obj:ClearAllPoints(); obj:SetPoint("TOPLEFT", content, "TOPLEFT", x or X0, y); y = y - h
   end
 
-  local t = FS("GameFontNormalLarge", 480)
-  t:SetText(def.title .. (def.version and ("  |cff888888v" .. def.version .. "|r") or ""))
-  place(t, 30)
+  local t = FS("GameFontNormalLarge", TW)
+  if fc then
+    FC.TitleText(t); t:SetWidth(0); t:SetText(def.title); place(t, 30)
+    if def.version then
+      local tag = Acquire("tag", function() return FC.NewTag(content) end)
+      tag:SetText("v" .. def.version)
+      tag:ClearAllPoints(); tag:SetPoint("LEFT", t, "RIGHT", 10, -2)
+    end
+  else
+    t:SetText(def.title .. (def.version and ("  |cff888888v" .. def.version .. "|r") or ""))
+    place(t, 30)
+  end
   if def.notes then
-    local n = FS("GameFontHighlight", 480); n:SetText(def.notes); n:SetTextColor(0.85, 0.85, 0.85)
-    place(n, n:GetStringHeight() + 10)
+    local n = FS("GameFontHighlight", TW); n:SetText(def.notes)
+    if fc then FC.Font(n, 11); n:SetTextColor(FC.muted[1], FC.muted[2], FC.muted[3])
+    else n:SetTextColor(0.85, 0.85, 0.85) end
+    place(n, n:GetStringHeight() + (fc and 14 or 10))
   end
   if def.open then
     local b = Acquire("button", function()
-      local bb = CreateFrame("Button", nil, content, "UIPanelButtonTemplate"); bb:SetSize(150, 24); return bb
+      local bb = CreateFrame("Button", nil, content, "UIPanelButtonTemplate"); bb:SetSize(150, fc and 30 or 24); return bb
     end)
-    b:SetHeight(24); b:SetText("Open " .. (def.shortTitle or def.title)); StyleBtn(b, 110)
+    b:SetHeight(fc and 30 or 24); b:SetText("Open " .. (def.shortTitle or def.title)); StyleBtn(b, 110, "primary")
     b:SetScript("OnClick", function() if frame then frame:Hide() end; def.open() end); Tip(b, nil)
-    place(b, 34)
+    place(b, fc and 42 or 34)
   end
-  if def.commands and #def.commands > 0 then
-    local c = FS("GameFontNormalSmall", 480)
+  if not fc and def.commands and #def.commands > 0 then
+    local c = FS("GameFontNormalSmall", TW)
     c:SetText("|cffffd100Commands|r\n|cffaaaaaa" .. table.concat(def.commands, "\n") .. "|r")
     place(c, c:GetStringHeight() + 12)
   end
@@ -160,25 +216,34 @@ local function Layout(def)
   if type(opts) == "function" then opts = opts() end
   for _, o in ipairs(opts or {}) do
     if o.type == "header" then
-      y = y - 6
-      local h = FS("GameFontNormal", 480); h:SetText(o.label); place(h, 22)
+      y = y - (fc and 12 or 6)
+      if fc then
+        local h = Acquire("hdr", function() return FC.NewHeader(content) end)
+        h:SetText(o.label); place(h, 26)
+      else
+        local h = FS("GameFontNormal", TW); h:SetText(o.label); place(h, 22)
+      end
     elseif o.type == "text" then
-      local h = FS("GameFontHighlightSmall", 480); h:SetText(o.label); h:SetTextColor(0.7, 0.7, 0.7)
+      local h = FS("GameFontHighlightSmall", TW); h:SetText(o.label)
+      if fc then FC.Font(h, 11); h:SetTextColor(FC.muted[1], FC.muted[2], FC.muted[3]) else h:SetTextColor(0.7, 0.7, 0.7) end
       place(h, h:GetStringHeight() + 6)
     elseif o.type == "toggle" then
       local cb = Acquire("toggle", function()
         local c = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
         c.lbl = c:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         c.lbl:SetPoint("LEFT", c, "RIGHT", 2, 1)
+        if fc then FC.Toggle(c) end
         return c
       end)
-      cb:SetSize(26, 26); cb.lbl:SetText(o.label)
+      if not fc then cb:SetSize(26, 26) end
+      cb.lbl:SetText(o.label)
       cb:SetScript("OnClick", function(self) o.set(self:GetChecked() and true or false); RefreshWidgets() end)
-      cb.Update = function() cb:SetChecked(o.get() and true or false) end
+      cb.Update = function() cb:SetChecked(o.get() and true or false); if cb.fcRefresh then cb.fcRefresh() end end
       cb.Update(); Tip(cb, o.tip); widgets[#widgets + 1] = cb
       place(cb, 28)
     elseif o.type == "stepper" then
       local s = Acquire("stepper", function()
+        if fc then return FC.NewStepper(content) end
         local f = CreateFrame("Frame", nil, content); f:SetSize(480, 26)
         f.lbl = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); f.lbl:SetPoint("LEFT", 4, 0)
         f.minus = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); f.minus:SetSize(24, 22); f.minus:SetText("-"); StyleBtn(f.minus, 24)
@@ -199,9 +264,10 @@ local function Layout(def)
       s.plus:SetScript("OnClick", function() Set((o.get() or o.min) + step) end)
       s.Update = function() s.val:SetText((o.fmt or "%s"):format(o.get() or "?")) end
       s.Update(); Tip(s, o.tip); widgets[#widgets + 1] = s
-      place(s, 28)
+      place(s, fc and 32 or 28)
     elseif o.type == "choice" then
       local s = Acquire("choice", function()
+        if fc then return FC.NewChoice(content) end
         local f = CreateFrame("Frame", nil, content); f:SetSize(480, 26)
         f.lbl = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); f.lbl:SetPoint("LEFT", 4, 0)
         f.btn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); f.btn:SetHeight(22)
@@ -219,32 +285,63 @@ local function Layout(def)
         if i > #o.values then i = 1 elseif i < 1 then i = #o.values end
         o.set(o.values[i]); RefreshWidgets()
       end)
-      s.Update = function() s.btn:SetText(tostring(o.get())); StyleBtn(s.btn, 110) end
+      s.Update = function() s.btn:SetText(tostring(o.get())); StyleBtn(s.btn, 110, "secondary") end
       s.Update(); Tip(s.btn, (o.tip and (o.tip .. "\n") or "") .. "Left click: next, right click: previous")
       widgets[#widgets + 1] = s
-      place(s, 28)
+      place(s, fc and 34 or 28)
     elseif o.type == "button" then
       local b = Acquire("button", function()
-        local bb = CreateFrame("Button", nil, content, "UIPanelButtonTemplate"); bb:SetSize(150, 24); return bb
+        local bb = CreateFrame("Button", nil, content, "UIPanelButtonTemplate"); bb:SetSize(150, fc and 30 or 24); return bb
       end)
-      b:SetHeight(24); b:SetText(o.label); StyleBtn(b, math.max(110, o.width or 0))
+      b:SetHeight(fc and 30 or 24); b:SetText(o.label)
+      StyleBtn(b, math.max(110, o.width or 0), o.primary and "primary" or "secondary")
       b:SetScript("OnClick", function() o.func(); RefreshWidgets() end); Tip(b, o.tip)
-      place(b, 32)
+      place(b, fc and 40 or 32)
+    elseif o.type == "chips" then
+      local perRow = o.perRow or 8
+      local rows = 0
+      for i, item in ipairs(o.items or {}) do
+        local c = Acquire("chip", function()
+          if fc then return FC.NewChip(content) end
+          return ClassicChip(content)
+        end)
+        local col, row = (i - 1) % perRow, math.floor((i - 1) / perRow)
+        rows = math.max(rows, row + 1)
+        c:SetText(item.label)
+        c:ClearAllPoints(); c:SetPoint("TOPLEFT", content, "TOPLEFT", X0 + col * 60, y - row * (fc and 33 or 28))
+        c:SetScript("OnClick", function() item.set(not item.get()); RefreshWidgets() end)
+        c.Update = function() c.SetSel(item.get() and true or false) end
+        c.Update(); Tip(c, item.tip); widgets[#widgets + 1] = c
+      end
+      y = y - rows * (fc and 33 or 28) - 4
     end
   end
-  contentH = -y + 10
+
+  if fc and def.commands and #def.commands > 0 then
+    y = y - 12
+    local h = Acquire("hdr", function() return FC.NewHeader(content) end)
+    h:SetText("Commands"); place(h, 24)
+    local c = FS("GameFontNormalSmall", TW)
+    FC.Font(c, 11); c:SetTextColor(FC.dim[1], FC.dim[2], FC.dim[3]); c:SetSpacing(3)
+    c:SetText(table.concat(def.commands, "\n"))
+    place(c, c:GetStringHeight() + 12)
+  end
+  contentH = -y + (fc and 22 or 10)
   scrollY = 0
   content:ClearAllPoints(); content:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, 0)
+  if fcui then fcui.SetScroll(0, contentH, fcui.paneH) end
 end
 
 local function Select(id)
   if clog then clog:Hide() end
   selected = id
   db().selected = id
-  for _, b in ipairs(listButtons) do b.sel:SetShown(b.id == id) end
+  for _, b in ipairs(listButtons) do
+    if b.SetSelected then b.SetSelected(b.id == id) else b.sel:SetShown(b.id == id) end
+  end
   local def = Def(id)
   if def and frame then Layout(def) end
-  if frame and Suite.Theme and Suite.Theme.Enabled() then Suite.Theme.Touch(frame) end
+  if frame and not fcui and Suite.Theme and Suite.Theme.Enabled() then Suite.Theme.Touch(frame) end
 end
 
 local function RebuildList()
@@ -256,25 +353,36 @@ local function RebuildList()
     local b = listButtons[i]
     if not b then
       b = CreateFrame("Button", nil, frame)
-      b:SetSize(LIST_W - 10, 32)
-      b.sel = b:CreateTexture(nil, "BACKGROUND"); b.sel:SetAllPoints(); b.sel:SetColorTexture(1, 0.82, 0, 0.18); b.sel:Hide()
-      if Suite.Theme and Suite.Theme.Enabled() then b.sel:SetColorTexture(1, 0.18, 0.62, 0.28) end
-      local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.08)
-      b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetSize(24, 24); b.icon:SetPoint("LEFT", 4, 0)
-      b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-      b.text:SetPoint("LEFT", b.icon, "RIGHT", 6, 0); b.text:SetWidth(LIST_W - 56); b.text:SetJustifyH("LEFT")
+      if fcui then
+        b:SetFrameLevel(fcui.level)
+        b:SetSize(FC.LIST.w, FC.LIST.h)
+        FC.Row(b)
+      else
+        b:SetSize(LIST_W - 10, 32)
+        b.sel = b:CreateTexture(nil, "BACKGROUND"); b.sel:SetAllPoints(); b.sel:SetColorTexture(1, 0.82, 0, 0.18); b.sel:Hide()
+        if Suite.Theme and Suite.Theme.Enabled() then b.sel:SetColorTexture(1, 0.18, 0.62, 0.28) end
+        local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.08)
+        b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetSize(24, 24); b.icon:SetPoint("LEFT", 4, 0)
+        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        b.text:SetPoint("LEFT", b.icon, "RIGHT", 6, 0); b.text:SetWidth(LIST_W - 56); b.text:SetJustifyH("LEFT")
+      end
       listButtons[i] = b
     end
     b.id = id
     b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -52 - (i - 1) * 34)
+    if fcui then
+      b:SetPoint("TOPLEFT", frame, "TOPLEFT", FC.LIST.x, -(FC.LIST.y + (i - 1) * (FC.LIST.h + FC.LIST.gap)))
+    else
+      b:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -52 - (i - 1) * 34)
+    end
     b.icon:SetTexture(def.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+    if fcui then b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
     b.text:SetText(def.title)
     b:SetScript("OnClick", function() Select(id) end)
-    b.sel:SetShown(id == selected)
+    if fcui then b.SetSelected(id == selected) else b.sel:SetShown(id == selected) end
     b:Show()
   end
-  if Suite.Theme and Suite.Theme.Enabled() then Suite.Theme.Touch(frame) end
+  if not fcui and Suite.Theme and Suite.Theme.Enabled() then Suite.Theme.Touch(frame) end
 end
 Suite.RefreshList = RebuildList
 
@@ -310,20 +418,32 @@ end
 local function MarkChangelog()
   if not clogBtn then return end
   local seen = db().seenLog == Suite.bundleVersion
+  if fcui then
+    clogBtn:SetText("Changelog")
+    FC.ChangelogButton(clogBtn, not seen)
+    return
+  end
   clogBtn:SetText(seen and "Changelog" or "Changelog |cffff5050NEW|r")
   StyleBtn(clogBtn, 90)
 end
 
 local function BuildChangelog()
   clog = CreateFrame("Frame", nil, frame)
-  clog:SetPoint("TOPLEFT", pane, "TOPLEFT", -6, 4); clog:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 6, -4)
+  if fcui then
+    clog:SetPoint("TOPLEFT", pane, "TOPLEFT", FC.PANE.inset - 6, 4 - FC.PANE.top); clog:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 6, -4)
+  else
+    clog:SetPoint("TOPLEFT", pane, "TOPLEFT", -6, 4); clog:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 6, -4)
+  end
   clog:SetFrameLevel(frame:GetFrameLevel() + 20)
   clog.bg = clog:CreateTexture(nil, "BACKGROUND"); clog.bg:SetAllPoints(); clog.bg:SetColorTexture(0.06, 0.05, 0.1, 0.97)
+  if fcui then FC.StyleOverlay(clog) end
   clog:EnableMouse(true); clog:EnableMouseWheel(true)
-  local clip = CreateFrame("Frame", nil, clog); clip:SetPoint("TOPLEFT", 6, -4); clip:SetPoint("BOTTOMRIGHT", -6, 4)
+  local px, py = fcui and 14 or 6, fcui and 10 or 4
+  local clip = CreateFrame("Frame", nil, clog); clip:SetPoint("TOPLEFT", px, -py); clip:SetPoint("BOTTOMRIGHT", -px, py)
   clip:SetClipsChildren(true)
-  local text = clip:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  text:SetPoint("TOPLEFT", 0, 0); text:SetWidth(W - PANE_X - 48)
+  local inner = CreateFrame("Frame", nil, clip); inner:SetAllPoints(clip)          -- the text sits in a child frame, which is what gets clipped
+  local text = inner:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  text:SetPoint("TOPLEFT", 0, 0); text:SetWidth(fcui and (FC.PANE.w - FC.PANE.inset - 24) or (W - PANE_X - 48))
   text:SetJustifyH("LEFT"); text:SetJustifyV("TOP"); text:SetSpacing(2)
   clog.text, clog.clip, clog.scroll = text, clip, 0
   clog:SetScript("OnMouseWheel", function(self, delta)
@@ -346,16 +466,38 @@ local function BuildWindow()
   frame:SetScript("OnDragStart", frame.StartMoving); frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
   frame:SetFrameStrata("HIGH"); frame:SetClampedToScreen(true); frame:Hide()
   tinsert(UISpecialFrames, "MageSuiteFrame")
-  local TH = Suite.Theme and Suite.Theme.Enabled() and Suite.Theme
-  if TH then TH.Skin(frame) end
 
-  local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("TOP", 0, -16); title:SetText("Addon Suite 3000" .. (Suite.bundleVersion and ("  |cff888888v" .. Suite.bundleVersion .. "|r") or ""))
-  if TH then TH.Title(title) end
-  if TH then TH.CloseButton(frame) else CreateFrame("Button", nil, frame, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -6, -6) end
+  fcui = nil
+  if FC and FC.Active() then
+    local res, err = FC.Build(frame)
+    if res then
+      fcui = res; fcui.paneH = res.H - FC.PANE.y - FC.PANE.bottom
+      W, H = res.W, res.H
+    else
+      frame:SetSize(W, H)
+      if frame.bg then frame.bg:Show() end
+      print("|cff69ccf0Addon Suite 3000|r: the First Class look could not be built (" .. tostring(err) .. "). Using the Miami look.")
+    end
+  end
+  local TH = (not fcui) and Suite.Theme and Suite.Theme.Enabled() and Suite.Theme
+  if TH then TH.Skin(frame) end
+  local lvl = fcui and fcui.level
+
+  if not fcui then
+    local title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOP", 0, -16); title:SetText("Addon Suite 3000" .. (Suite.bundleVersion and ("  |cff888888v" .. Suite.bundleVersion .. "|r") or ""))
+    if TH then TH.Title(title) end
+  end
+  if fcui then FC.Close(frame, lvl)
+  elseif TH then TH.CloseButton(frame)
+  else CreateFrame("Button", nil, frame, "UIPanelCloseButton"):SetPoint("TOPRIGHT", -6, -6) end
 
   clogBtn = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-  clogBtn:SetHeight(22); clogBtn:SetPoint("TOPRIGHT", -38, -6)
+  if fcui then
+    clogBtn:SetHeight(26); clogBtn:SetPoint("TOPRIGHT", -52, -16); clogBtn:SetFrameLevel(lvl)
+  else
+    clogBtn:SetHeight(22); clogBtn:SetPoint("TOPRIGHT", -38, -6)
+  end
   clogBtn:SetScript("OnClick", function() Suite.ShowChangelog() end)
   clogBtn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:SetText("What's new in this version"); GameTooltip:Show()
@@ -363,23 +505,38 @@ local function BuildWindow()
   clogBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
   MarkChangelog()
 
-  local sep = frame:CreateTexture(nil, "ARTWORK")
-  sep:SetColorTexture(1, 0.82, 0, 0.3); sep:SetWidth(1)
-  if TH then sep:SetColorTexture(TH.cyan[1], TH.cyan[2], TH.cyan[3], 0.5) end
-  sep:SetPoint("TOPLEFT", PANE_X - 12, -48); sep:SetPoint("BOTTOMLEFT", PANE_X - 12, 20)
+  if not fcui then
+    local sep = frame:CreateTexture(nil, "ARTWORK")
+    sep:SetColorTexture(1, 0.82, 0, 0.3); sep:SetWidth(1)
+    if TH then sep:SetColorTexture(TH.cyan[1], TH.cyan[2], TH.cyan[3], 0.5) end
+    sep:SetPoint("TOPLEFT", PANE_X - 12, -48); sep:SetPoint("BOTTOMLEFT", PANE_X - 12, 20)
+  end
 
   pane = CreateFrame("Frame", nil, frame)
-  pane:SetPoint("TOPLEFT", PANE_X, -52); pane:SetPoint("BOTTOMRIGHT", -24, 20)
+  if fcui then
+    pane:SetFrameLevel(lvl)
+    pane:SetPoint("TOPLEFT", FC.PANE.x, -FC.PANE.y); pane:SetPoint("BOTTOMRIGHT", -FC.PANE.right, FC.PANE.bottom)
+  else
+    pane:SetPoint("TOPLEFT", PANE_X, -52); pane:SetPoint("BOTTOMRIGHT", -24, 20)
+  end
   pane:SetClipsChildren(true)
   content = CreateFrame("Frame", nil, pane)
-  content:SetSize(W - PANE_X - 30, 10)
+  content:SetSize(fcui and FC.PANE.w or (W - PANE_X - 30), 10)
   content:SetPoint("TOPLEFT")
+
+  if fcui then
+    local _, styleBtn = FC.Footer(frame, lvl - 1, Suite.CycleStyle)
+    styleBtn.SetStyleName(StyleName())
+    Suite.styleBtn = styleBtn
+  end
 
   frame:EnableMouseWheel(true)
   frame:SetScript("OnMouseWheel", function(_, delta)
-    local maxScroll = math.max(0, contentH - pane:GetHeight())
+    local ph = fcui and fcui.paneH or pane:GetHeight()
+    local maxScroll = math.max(0, contentH - ph)
     scrollY = math.max(0, math.min(maxScroll, scrollY - delta * 40))
     content:ClearAllPoints(); content:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, scrollY)
+    if fcui then fcui.SetScroll(scrollY, contentH, ph) end
   end)
   frame:SetScript("OnShow", function() RefreshWidgets() end)
 

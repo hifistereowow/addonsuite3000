@@ -1,0 +1,4 @@
+# game textures are binary files, never convert line endings
+*.tga binary
+*.png binary
+*.jpg binary
