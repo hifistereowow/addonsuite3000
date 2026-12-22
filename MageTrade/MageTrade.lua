@@ -113,8 +113,12 @@ local function MakeButton(kind, label)
   b.tag = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"); b.tag:SetPoint("TOP", b, "BOTTOM", 0, -2)
   b.tag:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE"); b.tag:SetText(label)
   b.kind = kind
-  b:RegisterForClicks("AnyUp", "AnyDown")
+  b:RegisterForClicks("AnyDown")
   b:SetScript("OnClick", function(self, btn, down)
+    if down == false then return end      -- one action per click, never both press and release
+    local now = GetTime()
+    if self.lastClick and now - self.lastClick < 0.15 then return end
+    self.lastClick = now
     local list = state.types[self.kind]
     if #list == 0 then return end
     if btn == "RightButton" then

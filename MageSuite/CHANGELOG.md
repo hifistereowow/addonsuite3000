@@ -1,5 +1,8 @@
 # Addon Suite 3000 - Changelog
 
+## v2.1.1 - 2026-12-22
+- **Mage Trade 1.0.1, fix**: clicking a food or water button added two stacks to the trade instead of one. The button reacted to both the press and the release of the mouse button. It now reacts once per click.
+
 ## v2.1.0 - 2026-12-22
 - **Mage Intel 1.5, fewer false "missing" warnings**: a buff now only counts as missing after it has stayed gone for 2.5 seconds, and the addon re-checks once that time has passed. Late-loading auras after zoning, casting or a roster change no longer trigger the warning. Members who are out of sight (other zone, far away, not loaded) are never reported, because their buffs can't be read reliably. They still show as "(away)" in the list.
 - **Mage Intel 1.5, raid group filter**: new "Raid groups" section in the settings with "Only track the groups ticked below" and a tick box for each of groups 1 to 8. In a raid, members of unticked groups are ignored. Parties are unaffected. Commands: `/mi groups 1 2 3` tracks only those groups, `/mi groups all` tracks everyone.

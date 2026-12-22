@@ -1,5 +1,5 @@
 {
-  "bundle": "2.1.0",
+  "bundle": "2.1.1",
   "date": "2026-12-22",
   "addons": {
     "MageSuite": "1.7",
@@ -8,7 +8,7 @@
     "MageIntel": "1.5",
     "MageWand": "1.1",
     "MageSheepFocus": "2.1",
-    "MageTrade": "1.0",
+    "MageTrade": "1.0.1",
     "DungeonUpgrades": "3.5"
   }
 }
