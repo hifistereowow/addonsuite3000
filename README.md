@@ -1,5 +1,3 @@
-<p align="center"><img src="assets/readme-banner.png" alt="Addon Suite 3000" width="100%"></p>
-
 # Addon Suite 3000
 <img width="1280" height="400" alt="grafik" src="https://github.com/user-attachments/assets/4f34e443-c767-491f-b6ea-10c5837c0342" />
 
