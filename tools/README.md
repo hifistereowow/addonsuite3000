@@ -17,5 +17,9 @@ Not part of the game addon (the CurseForge package ignores this folder).
 * `tests_top5.py`: the Top 5 tab of Dungeon Upgrades in every window style (levels 1 to 3, sort order, Back and right
   click, scroll position, recalculation, the on/off switch in the window, in the Addon Suite 3000 options and with
   `/du set top5`) and the parts of Dire Maul, Stratholme and Maraudon (every boss of the data has one).
+* `tests_wand.py`: Wand Right-Click without any window: the wand binding as before, and the camera help (a drag that starts on a
+  monster turns the camera, a click does not, the release hands the camera back, the game's own camera turn is left alone,
+  the on/off switch, `/mw camera`, `/mw debug`, combat, leaving the world, a game that refuses mouse look, and no stray globals). It plays a
+  made-up right mouse button, cursor and mouse look; `WAND_LUA` points the run at a changed copy of `MageWand.lua`.
 
 Needs Python 3 with `lupa`, `numpy`, `opencv-python` and `pillow`. It is a stand-in, not the game: always look at the real window too.
