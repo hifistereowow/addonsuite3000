@@ -169,11 +169,11 @@ local function Panel(glass, stage, base, key, c1, c2)
   return pf
 end
 
--- header line under the title and the window border (drawn on top of everything painted)
-local function Chrome(frame, base, w)
+-- header line under the title (at y, 57 unless given) and the window border (drawn on top of everything painted)
+local function Chrome(frame, base, w, y)
   local chrome = CreateFrame("Frame", nil, frame)
   chrome:SetAllPoints(frame); chrome:SetFrameLevel(base + 6)
-  GLine(chrome, frame, 20, 57, w - 40, { { 0, PINK, 0 }, { 0.18, PINK, 0.8 }, { 0.82, CYAN, 0.8 }, { 1, CYAN, 0 } })
+  GLine(chrome, frame, 20, y or 57, w - 40, { { 0, PINK, 0 }, { 0.18, PINK, 0.8 }, { 0.82, CYAN, 0.8 }, { 1, CYAN, 0 } })
   local function Edge(p1, p2, x1, y1, x2, y2, ew, eh, c, a)
     local t = chrome:CreateTexture(nil, "OVERLAY", nil, 6)
     t:SetColorTexture(c[1], c[2], c[3], a)
@@ -211,8 +211,9 @@ local function Flicker(t)
 end
 
 -- drifting soft lights: list = { {x, y, size, r, g, b, alpha, period, delay}, ... }. Returns the next free texture number and
--- the function that moves them for time t.
-local function MakeBlobs(art, n, list)
+-- the function that moves them for time t (they rise `amp` px, 9 unless given, and fall back).
+local function MakeBlobs(art, n, list, amp)
+  amp = amp or 9
   local blobs = {}
   for _, b in ipairs(list) do
     local t = Z(art, n, "fc_blob.tga"); n = n + 1
@@ -222,7 +223,7 @@ local function MakeBlobs(art, n, list)
   return n, function(t)
     for _, b in ipairs(blobs) do
       local w = wave(t, b.period, b.delay)
-      b.tex:ClearAllPoints(); b.tex:SetPoint("TOPLEFT", art, "TOPLEFT", b.x, -(b.y - 9 * w))
+      b.tex:ClearAllPoints(); b.tex:SetPoint("TOPLEFT", art, "TOPLEFT", b.x, -(b.y - amp * w))
       b.tex:SetAlpha(lerp(0.55, 1, w))
     end
   end
@@ -519,9 +520,144 @@ function FC.BuildDU(frame)
   return nil, FC.duError
 end
 
+---------------------------------------------------------------- Intellect window (300 x 210)
+-- The drive scene in a small window for Mage Intel: neon title on top, a glass panel for the buff list and the road with the
+-- convertible along the bottom edge. Pictures of the main window are reused at a small scale (car 25 %, palms 35 %).
+-- MageIntel.lua puts its button and texts where FC.MI says, on top of this art.
+FC.MI = {
+  W = 300, H = 210,
+  panel = { x = 12, y = 50, w = 276, h = 108 },
+  line = 43,                                        -- hairline under the title
+  hz = 189,                                         -- horizon: the road starts here
+  button = { x = 24, y = 60, size = 44 },           -- the cast button
+  names = { x = 80, y = 60, w = 200 },              -- up to 4 names and "+N more", 15 px per line
+  info = { x = 22, y = 143, w = 256 },              -- one line along the bottom of the panel
+}
+
+local function BuildMI(frame)
+  D = Suite.FCData
+  for _, k in ipairs({ "mi_bg_top", "mi_bg_mid", "mi_bg_bot", "mi_glass", "mi_title" }) do
+    if not D[k] then error("picture " .. k .. " is missing (is the Media folder up to date?)") end
+  end
+  local M = FC.MI
+  local base = frame:GetFrameLevel()
+  local ui = { W = M.W, H = M.H, level = base + 8, base = base, made = {} }
+  FC.partialMI = ui
+  frame:SetSize(M.W, M.H)
+  pcall(frame.SetBackdrop, frame, nil)
+  if frame.bg then frame.bg:Hide() end
+
+  local stage = CreateFrame("Frame", nil, frame)
+  stage:SetAllPoints(frame); stage:SetFrameLevel(base + 1); stage:SetClipsChildren(true)
+  ui.made[#ui.made + 1] = stage
+  Sprite(stage, 0, "mi_bg_top")
+  Sprite(stage, 1, "mi_bg_mid")
+  Sprite(stage, 2, "mi_bg_bot")
+
+  local art = CreateFrame("Frame", nil, stage)
+  art:SetAllPoints(stage); art:SetFrameLevel(base + 4)
+  local n = 0
+  local function A(key, blend, ov) local s_ = Sprite(art, n, key, blend, nil, ov); n = n + 1; return s_ end
+  -- The convertible of the main window at 25 %, standing on the horizon in the middle of the road.
+  -- (x, y) in main window pixels -> pixels of this window.
+  local K, CX, CT = 0.25, 150, 175
+  local function ct(x, y) return CX + (x - 390) * K, CT + (y - 475) * K end
+  local function car(key)
+    local d = D[key]; local x, y = ct(d.x, d.y)
+    return { x = x, y = y, w = d.w * K, h = d.h * K }
+  end
+  local dashes = A("dashes", "ADD", { x = 0, y = M.hz, w = M.W, h = M.H - M.hz })
+  A("road_spill", "ADD", { x = 0, y = M.H - 12, w = M.W, h = 12 })
+  A("car_back", nil, car("car_back"))
+  local mage, scarf, hat = A("mage", nil, car("mage")), A("scarf", nil, car("scarf")), A("hat", nil, car("hat"))
+  local sheep = A("sheep", nil, car("sheep"))
+  A("car_front", nil, car("car_front"))
+  local tail, star = A("tail_glow", "ADD", car("tail_glow")), A("star_glow", "ADD", car("star_glow"))
+  -- the palms of the main window (780 x 600), as tall as this window: the left pair against the left edge, the right pair against the right edge
+  local PK = M.H / 600
+  local PR = M.W - 780 * PK
+  local function palm(key, right)
+    local d = D[key]
+    return { x = (right and PR or 0) + d.x * PK, y = d.y * PK, w = d.w * PK, h = d.h * PK }
+  end
+  local function pv(x, y, right) return (right and PR or 0) + x * PK, y * PK end          -- a pivot point of the main window
+  local plt, plc = A("palm_l_trunk", nil, palm("palm_l_trunk")), A("palm_l_crown", nil, palm("palm_l_crown"))
+  local prt, prc = A("palm_r_trunk", nil, palm("palm_r_trunk", true)), A("palm_r_crown", nil, palm("palm_r_crown", true))
+  local ltx, lty = pv(14, 616);           local lcx, lcy = pv(76.5, 116)
+  local rtx, rty = pv(766, 616, true);    local rcx, rcy = pv(703.5, 116, true)
+  local moveBlobs
+  n, moveBlobs = MakeBlobs(art, n, {
+    { 40, 182, 14, 1.0, 0.43, 0.75, 0.50, 6, 0 },
+    { 262, 178, 18, 0.43, 0.90, 0.94, 0.38, 8, 1 },
+    { 92, 200, 9, 1.0, 0.75, 0.47, 0.55, 5, 2 },
+    { 214, 198, 11, 1.0, 0.43, 0.75, 0.50, 7, 0.5 },
+  }, 4)
+  local title = A("mi_title", "ADD")
+
+  -- the glass panel under the buff list
+  local glass = CreateFrame("Frame", nil, stage)
+  glass:SetAllPoints(stage); glass:SetFrameLevel(base + 5)
+  ui.panel = Panel(glass, stage, base, "mi_glass", PINK, CYAN)
+
+  local chrome = Chrome(frame, base, M.W, M.line)
+  ui.made[#ui.made + 1] = chrome
+
+  local function Animate(t)
+    local k = math.floor((t / 0.65 % 1) * 8); if k > 7 then k = 7 end
+    dashes.tex:SetTexCoord(0, 1, k / 8, (k + 1) / 8)
+    local bob = -1.2 * K * wave(t, 1.7)
+    Pose(mage, 0, bob)
+    k = math.floor((t / 0.55 % 1) * 6); if k > 5 then k = 5 end
+    Cell(scarf, k); Pose(scarf, 0, bob)
+    local hx, hy = ct(328, 467)
+    Pose(hat, 0, bob, lerp(-2.2, 2.6, wave(t, 2.8)), hx, hy)
+    local ws = wave(t, 1.9, 0.3)
+    local sx, sy = ct(451.5, 521.5)
+    Pose(sheep, 0, -1.8 * K * ws, 1.1 * ws, sx, sy)
+    tail.tex:SetAlpha(lerp(0.8, 1, wave(t, 2.4)))
+    local wt = wave(t, 1.8)
+    star.tex:SetAlpha(lerp(0.45, 1, wt))
+    local sc = lerp(0.8, 1.12, wt); local m = 0.5 / sc
+    star.tex:SetTexCoord(0.5 - m, 0.5 + m, 0.5 - m, 0.5 + m)
+    local gl, gc = wave(t, 10), lerp(-1.5, 1.7, wave(t, 5.5))
+    Pose(plt, 0, 0, lerp(-0.7, 0.8, gl), ltx, lty)
+    Pose(plc, 0, 0, gc, lcx, lcy, lerp(-0.7, 0.8, gl), ltx, lty)
+    local gr, grc = wave(t, 11), lerp(-1.5, 1.7, wave(t, 6.5))
+    Pose(prt, 0, 0, lerp(-0.7, 0.8, gr), rtx, rty)
+    Pose(prc, 0, 0, grc, rcx, rcy, lerp(-0.7, 0.8, gr), rtx, rty)
+    moveBlobs(t)
+    title.tex:SetAlpha(Flicker(t))
+  end
+  ui.Animate = Animate
+  Animate(0)
+
+  local drv = CreateFrame("Frame", nil, frame)
+  local t, acc = 0, 0
+  drv:SetScript("OnUpdate", function(_, dt)
+    acc = acc + dt
+    if acc < 0.033 then return end
+    t = t + acc; acc = 0
+    Animate(t)
+  end)
+  ui.driver = drv
+  drv:SetShown(Suite.Theme == nil or Suite.Theme.Animated())
+  return ui
+end
+
+-- Same contract as FC.Build: returns the window pieces, or nil and the error text (nothing half drawn stays visible).
+function FC.BuildMI(frame)
+  FC.partialMI = nil
+  local ok, res = pcall(BuildMI, frame)
+  if ok then FC.miUI = res; return res end
+  FC.miError = tostring(res)
+  if FC.partialMI then for _, f in ipairs(FC.partialMI.made) do pcall(f.Hide, f) end end
+  FC.partialMI = nil
+  return nil, FC.miError
+end
+
 -- called by Theme.SetAnimated
 function FC.SetAnimated(on)
-  for _, ui in ipairs({ FC.ui or false, FC.duUI or false }) do
+  for _, ui in ipairs({ FC.ui or false, FC.duUI or false, FC.miUI or false }) do
     if ui then
       ui.driver:SetShown(on)
       if not on then ui.Animate(0) end
@@ -576,6 +712,27 @@ end
 function FC.Fit(b, minW, pad)
   local w = (b.GetTextWidth and b:GetTextWidth()) or 0
   b:SetWidth(math.max(minW or 0, math.ceil(w) + (pad or 34)))
+end
+
+-- Icon button (the Intellect cast button): the icon inside a rounded neon frame with a soft glow. Returns an object that
+-- stands in for the classic coloured border: border:SetBackdropBorderColor(r, g, b, a) colours the frame and the glow.
+function FC.IconButton(b)
+  local st = {}
+  b.fc = st
+  local c = 9
+  st.glow = Glow(b, "BACKGROUND", -8, c)
+  st.fill = Slice(b, "fc_disc.tga", "BACKGROUND", -6, c, 0); st.fill.Color(0.07, 0.02, 0.17, 0.92)
+  st.ring = Slice(b, "fc_ring_s.tga", "BORDER", 1, c, 0, true)
+  for _, r in ipairs({ b.icon or false, b.hl or false }) do                  -- the picture sits 4 px inside the frame
+    if r then r:ClearAllPoints(); r:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -4); r:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -4, 4) end
+  end
+  local border = {}
+  function border:SetBackdropBorderColor(r, g, bl, a)
+    st.ring.Color(r, g, bl, a or 1)
+    st.glow.Color(r, g, bl, 0.7)
+  end
+  border:SetBackdropBorderColor(CYAN[1], CYAN[2], CYAN[3], 1)
+  return border
 end
 
 -- Toggle switch on a CheckButton

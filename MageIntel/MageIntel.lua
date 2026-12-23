@@ -182,11 +182,14 @@ local ClassColor = function(c)
   return col and ("|c" .. col.colorStr) or "|cffffffff"
 end
 
+local CLASSIC_H = 134            -- height of the Miami / plain window (room for four names, "+N more" and the line below)
+
 local function Build()
   local T = MageSuite and MageSuite.Theme
+  local FC = MageSuite and MageSuite.FirstClass
   local themed = T and T.Enabled()
   local f = CreateFrame("Frame", "MageIntelFrame", UIParent, "BackdropTemplate")
-  f:SetSize(250, 112)
+  f:SetSize(250, CLASSIC_H)
   f:SetPoint("CENTER", UIParent, "CENTER", 0, 140)
   f:SetFrameStrata("MEDIUM"); f:SetClampedToScreen(true); f:SetMovable(true)
   f:EnableMouse(true); f:RegisterForDrag("LeftButton")
@@ -196,7 +199,20 @@ local function Build()
     local p, _, rp, x, y = self:GetPoint()
     MageIntelDB.pos = { p, rp, x, y }
   end)
-  if themed then
+  -- First Class look (the drive scene with a neon title and a glass panel, see MageSuite/ThemeFC.lua). If it cannot be built
+  -- the window falls back to the Miami look (or the plain one) and says why.
+  local fcui, FM
+  if FC and FC.Active and FC.Active() and FC.BuildMI then
+    local res, err = FC.BuildMI(f)
+    if res then fcui, FM = res, FC.MI
+    else
+      f:SetSize(250, CLASSIC_H)
+      say("the First Class look could not be built (" .. tostring(err) .. "). Using the Miami look.")
+    end
+  end
+  if fcui then
+    -- (the pictures are the window)
+  elseif themed then
     T.Skin(f)
   else
     f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
@@ -206,29 +222,58 @@ local function Build()
     local p = MageIntelDB.pos
     f:ClearAllPoints(); f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
   end
+  -- everything that is read goes into P. In the First Class look that is a frame above the artwork.
+  local P = f
+  if fcui then P = CreateFrame("Frame", nil, f); P:SetAllPoints(f); P:SetFrameLevel(fcui.level) end
 
-  f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  f.title:SetPoint("TOP", 0, -8); f.title:SetText("Intellect")
-  if themed then T.Title(f.title) end
+  if not fcui then                                              -- (in the First Class look the title is part of the picture)
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.title:SetPoint("TOP", 0, -8); f.title:SetText("Intellect")
+    if themed then T.Title(f.title) end
+  end
 
   local b = CreateFrame("Button", "MageIntelButton", f, "SecureActionButtonTemplate")
-  b:SetSize(44, 44); b:SetPoint("TOPLEFT", 14, -34)
+  b:SetSize(44, 44)
+  if fcui then
+    b:SetPoint("TOPLEFT", f, "TOPLEFT", FM.button.x, -FM.button.y); b:SetFrameLevel(fcui.level + 2)
+  else
+    b:SetPoint("TOPLEFT", 14, -34)
+  end
   b:RegisterForClicks("AnyUp", "AnyDown")
   b:SetAttribute("type", "macro")
   b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetAllPoints(); b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-  b.border = CreateFrame("Frame", nil, b, "BackdropTemplate"); b.border:SetAllPoints()
-  b.border:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
-  b.border:SetBackdropBorderColor(1, 0.25, 0.4, 1)
   b.hl = b:CreateTexture(nil, "HIGHLIGHT"); b.hl:SetAllPoints(); b.hl:SetColorTexture(1, 1, 1, 0.2)
+  if fcui then
+    b.border = FC.IconButton(b)                                 -- (rounded frame and glow; the colour is set in Refresh like the classic border)
+  else
+    b.border = CreateFrame("Frame", nil, b, "BackdropTemplate"); b.border:SetAllPoints()
+    b.border:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+    b.border:SetBackdropBorderColor(1, 0.25, 0.4, 1)
+  end
   b.count = b:CreateFontString(nil, "OVERLAY"); b.count:SetFont(STANDARD_TEXT_FONT, 14, "OUTLINE")
-  b.count:SetPoint("BOTTOMRIGHT", -3, 3)
+  b.count:SetPoint("BOTTOMRIGHT", fcui and -5 or -3, fcui and 5 or 3)
   ui.btn = b
 
-  f.names = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-  f.names:SetPoint("TOPLEFT", b, "TOPRIGHT", 10, 0); f.names:SetWidth(170); f.names:SetJustifyH("LEFT"); f.names:SetJustifyV("TOP")
-  f.names:SetSpacing(2)
-  f.info = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  f.info:SetPoint("BOTTOMLEFT", 14, 10); f.info:SetWidth(224); f.info:SetJustifyH("LEFT")
+  if fcui then
+    f.names = P:CreateFontString(nil, "OVERLAY"); FC.Font(f.names, 12)
+    f.names:SetTextColor(FC.txt[1], FC.txt[2], FC.txt[3])
+    f.names:SetShadowColor(0, 0, 0, 0.9); f.names:SetShadowOffset(1, -1)          -- (dark class colours stay readable)
+    f.names:SetPoint("TOPLEFT", f, "TOPLEFT", FM.names.x, -FM.names.y); f.names:SetWidth(FM.names.w)
+  else
+    f.names = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.names:SetPoint("TOPLEFT", b, "TOPRIGHT", 10, 0); f.names:SetWidth(170)
+  end
+  f.names:SetJustifyH("LEFT"); f.names:SetJustifyV("TOP")
+  f.names:SetSpacing(fcui and 1 or 2)
+  if fcui then
+    f.info = P:CreateFontString(nil, "OVERLAY"); FC.Font(f.info, 10)
+    f.info:SetTextColor(FC.muted[1], FC.muted[2], FC.muted[3])
+    f.info:SetPoint("TOPLEFT", f, "TOPLEFT", FM.info.x, -FM.info.y); f.info:SetWidth(FM.info.w); f.info:SetWordWrap(false)
+  else
+    f.info = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.info:SetPoint("BOTTOMLEFT", 14, 8); f.info:SetWidth(224)
+  end
+  f.info:SetJustifyH("LEFT")
   ui.f = f
   f:Hide()
 
@@ -238,7 +283,7 @@ local function Build()
   if themed then a.text:SetTextColor(T.cyan[1], T.cyan[2], T.cyan[3]); a.text:SetShadowColor(T.pink[1], T.pink[2], T.pink[3], 1); a.text:SetShadowOffset(2, -2)
   else a.text:SetTextColor(0.4, 0.8, 1) end
   ui.alert = a
-  if themed then T.Touch(f) end
+  if themed and not fcui then T.Touch(f) end
 end
 
 local function Alert(msg)
@@ -262,7 +307,8 @@ local function Refresh()
   if n == 0 then
     if Opt("hideWhenOk") then ui.f:Hide() else
       ui.f:Show(); ui.f.names:SetText("|cff40ff40Everyone is buffed|r"); ui.f.info:SetText("")
-      ui.btn.count:SetText(""); ui.btn.border:SetBackdropBorderColor(0.2, 1, 0.75, 1); ui.btn.icon:SetDesaturated(true)
+      ui.btn.count:SetText(""); ui.btn.border:SetBackdropBorderColor(0.2, 1, 0.75, 1)
+      ui.btn.icon:SetTexture(BUFF_ICON); ui.btn.icon:SetDesaturated(true)
     end
     return
   end

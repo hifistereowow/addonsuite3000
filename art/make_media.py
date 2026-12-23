@@ -260,6 +260,32 @@ rt[..., 3] = 1.0
 save_tga('fc_du_title', np.clip(np.rint(rt * 255), 0, 255).astype(np.uint8))
 DATA['du_title'] = ('fc_du_title', (L.W - dt.shape[1] / S) / 2, 0, dt.shape[1] / S, dt.shape[0] / S, {})
 
+# ------------------------------------------------------------------ Intellect (Mage Intel) window (300 x 204, see art/mi_layout.py)
+import mi_layout as ML
+
+mi_bg = load(EXP + '/mi_bg.jpg')[..., :3]
+
+
+def mi_tile(name, y0, y1, tw, th):
+    crop = mi_bg[int(y0 * S):int(y1 * S)]
+    r = resize(crop, tw, th)
+    out = np.concatenate([dither(r), np.full((th, tw, 1), 255, np.uint8)], axis=2)
+    save_tga('fc_' + name, out)
+    DATA[name] = ('fc_' + name, 0, y0, ML.W, y1 - y0, {})
+
+
+# the glass panel hides the middle of the picture: the strips at the top (under the lettering) and at the bottom (the road scene) are sharp, the middle is not
+mi_tile('mi_bg_top', 0, 56, 512, 128)
+mi_tile('mi_bg_mid', 56, 148, 128, 64)             # (only the 12 px beside the panel can be seen: low resolution is enough)
+mi_tile('mi_bg_bot', 148, ML.H, 512, 128)
+glass('mi_glass', ML.PANEL, 512, 128, src=load(EXP + '/mi_bg_blur.jpg')[..., :3])
+
+mt = load(EXP + '/mi_title.png')
+rt = resize(mt, 512, 128)
+rt[..., 3] = 1.0
+save_tga('fc_mi_title', np.clip(np.rint(rt * 255), 0, 255).astype(np.uint8))
+DATA['mi_title'] = ('fc_mi_title', (ML.W - mt.shape[1] / S) / 2, 0, mt.shape[1] / S, mt.shape[0] / S, {})
+
 # ------------------------------------------------------------------ UI primitives (64x64 unless noted)
 SS = 8
 

@@ -91,7 +91,7 @@ class Sim:
     def texture(self, path):
         if path in self.tex:
             return self.tex[path]
-        p = path.replace('\\', '/')
+        p = str(path).replace('\\', '/')                     # (a number is a file id: drawn as a stand-in icon)
         m = re.search(r'MageSuite/Media/(.+)$', p)
         t = None
         if m:
@@ -173,6 +173,8 @@ class Sim:
             rgb = smp[..., :3] * np.array(vc[:3], np.float32)
             a = smp[..., 3] * vc[3] * a_reg
         a = a * inside
+        if it.get('desat'):
+            rgb = np.repeat((rgb @ np.array([0.299, 0.587, 0.114], np.float32))[..., None], 3, axis=2)
         reg = cv[iy0:iy1, ix0:ix1]
         if it.get('blend') == 'ADD':
             reg += rgb * a[..., None]

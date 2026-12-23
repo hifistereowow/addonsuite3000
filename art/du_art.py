@@ -39,8 +39,9 @@ def sprites(D):
     return D
 
 
-def neon_title(parts, size=92, padx=150, pady=120):
-    """a neon sign (tube, bright core, glow) for the text parts [(text, tube colour, core colour), ...]; same look as the main title"""
+def neon_title(parts, size=92, padx=150, pady=120, sg=1.0):
+    """a neon sign (tube, bright core, glow) for the text parts [(text, tube colour, core colour), ...]; same look as the main title.
+    sg scales the glow (1 = the size of the main title's glow; smaller signs use a smaller number)"""
     font = ImageFont.truetype(FONT, size)
     widths = [font.getlength(t) for t, _, _ in parts]
     tw = int(sum(widths)) + 2 * padx
@@ -55,7 +56,7 @@ def neon_title(parts, size=92, padx=150, pady=120):
         tube += cv2.dilate(m, np.ones((3, 3), np.uint8), iterations=1)[..., None] * lin(c_tube)
         core += cv2.erode(m, np.ones((3, 3), np.uint8), iterations=1)[..., None] * lin(c_core)
         glow += m[..., None] * lin(c_tube)
-    g = blur(glow, 5) * 1.5 + blur(glow, 14) * 1.3 + blur(glow, 40) * 1.0
+    g = blur(glow, 5 * sg) * 1.5 + blur(glow, 14 * sg) * 1.3 + blur(glow, 40 * sg) * 1.0
     out = tonemap(tube * 1.3 + core * 2.2 + g, white=2.6, contrast=1.08)
     return np.clip((out - 0.045) / 0.955, 0, 1)
 

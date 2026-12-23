@@ -28,4 +28,9 @@ MageSuite.FCData = {
   du_bg_bot = { file = "fc_du_bg_bot", x = 0, y = 450, w = 860, h = 200 },
   du_glass = { file = "fc_du_glass", x = 16, y = 66, w = 828, h = 448 },
   du_title = { file = "fc_du_title", x = 201.5, y = 0, w = 457, h = 128 },
+  mi_bg_top = { file = "fc_mi_bg_top", x = 0, y = 0, w = 300, h = 56 },
+  mi_bg_mid = { file = "fc_mi_bg_mid", x = 0, y = 56, w = 300, h = 92 },
+  mi_bg_bot = { file = "fc_mi_bg_bot", x = 0, y = 148, w = 300, h = 62 },
+  mi_glass = { file = "fc_mi_glass", x = 12, y = 50, w = 276, h = 108 },
+  mi_title = { file = "fc_mi_title", x = 22, y = 0, w = 256, h = 64 },
 }

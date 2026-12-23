@@ -137,9 +137,13 @@ function Frame:EnableMouseWheel() end
 function Frame:RegisterForDrag() end
 function Frame:RegisterForClicks() end
 function Frame:RegisterEvent() end
+function Frame:RegisterUnitEvent() end
+function Frame:SetAttribute(k, v) self._attr = self._attr or {}; self._attr[k] = v end
+function Frame:GetAttribute(k) return self._attr and self._attr[k] end
 function Frame:SetClampedToScreen() end
 function Frame:SetBackdrop(b) self._backdrop = b end
 function Frame:SetBackdropBorderColor(...) self._bbc = { ... } end
+function Frame:SetBackdropColor(...) self._bc = { ... } end
 function Frame:SetScript(k, fn) self._scripts[k] = fn end
 function Frame:GetScript(k) return self._scripts[k] end
 function Frame:HookScript(k, fn) self._hooks[k] = self._hooks[k] or {}; table.insert(self._hooks[k], fn) end
@@ -240,7 +244,8 @@ function Texture:SetBlendMode(m) self._blend = m end
 function Texture:SetGradient(o, mn, mx) self._grad = { o, { mn.r, mn.g, mn.b, mn.a }, { mx.r, mx.g, mx.b, mx.a } } end
 function Texture:SetDrawLayer(l, s) self._layer = l; self._sub = s or 0 end
 function Texture:SetRotation(r) self._rot = r end
-function Texture:SetDesaturated() end
+function Texture:SetDesaturated(on) self._desat = on and true or false end
+function Texture:IsDesaturated() return self._desat or false end
 function Texture:AddMaskTexture() end
 function Texture:SetSnapToPixelGrid() end
 function Texture:SetThickness() end
@@ -363,7 +368,7 @@ function DUMP()
             elseif r._tpl then
               item = { k = "tex", tpl = true, a = alpha * (r._alpha or 1) }
             elseif r._file or r._color or r._grad then
-              item = { k = "tex", file = r._file, col = r._color, vc = r._vc, a = alpha, blend = r._blend, tc = r._tc, grad = r._grad }
+              item = { k = "tex", file = r._file, col = r._color, vc = r._vc, a = alpha, blend = r._blend, tc = r._tc, grad = r._grad, desat = r._desat }
             end
           elseif r._type == "FontString" and r._text ~= "" then
             item = { k = "txt", text = r._text, size = r._size, col = r._color, jh = r._jh, jv = r._jv, wrap = r._wrap and r._w and r._w > 0, a = alpha, flags = r._flags, spacing = r._spacing }
