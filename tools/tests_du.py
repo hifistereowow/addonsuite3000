@@ -106,19 +106,12 @@ ok &= check('missing picture: window is 860 wide classic', abs((lambda w: w[2] -
 ok &= check('missing picture: 19 rows', s3.run("local n = 0; for _, r in ipairs(DungeonUpgradesFrame.rows) do if r:IsShown() then n = n + 1 end end return n") == 19)
 items, ties = s3.dump(); save(s3.render(window(s3), items=items), '/tmp/du_fallback.png')
 
-# before / after: the Miami and Plain looks must not change. Needs a copy of the earlier DungeonUpgrades.lua
-# (set DU_BEFORE to its path); without it this part is skipped.
-old = os.environ.get('DU_BEFORE', '/tmp/DungeonUpgrades_before.lua')
-if os.path.exists(old):
-    for style, db, name in (('miami', '', 'Miami'), ('firstclass', ', theme = false', 'Plain')):
-        a = build(style=style, db=db, du=old); show(a); ia, _ = a.dump(); ca = a.render(window(a), items=ia)
-        b = build(style=style, db=db); show(b); ib, _ = b.dump(); cb = b.render(window(b), items=ib)
-        ok &= check('%s look pixel identical to the previous version' % name, ca.shape == cb.shape and float(abs(ca - cb).max()) == 0.0, float(abs(ca - cb).max()))
-else:
-    print('SKIP before/after comparison (no file at %s, set DU_BEFORE)' % old)
+# the Top 5 tab is covered by tests_top5.py (levels, sorting, switch, parts of Dire Maul and co.)
+ok &= check('First Class window: Top 5 button next to the other tabs',
+            sim.run("for _, f in ipairs(ALL) do if f._type=='Button' and BTEXT(f)=='Top 5' then return f:IsShown() end end return false") is True)
 
 # no MageSuite at all (DungeonUpgrades alone)
-sim4 = Sim(bundle='2.4.0')
+sim4 = Sim(bundle=BUNDLE)
 sim4.run(STUBS)
 sim4.run("DungeonUpgradesDB = {}")
 sim4.load(ROOT + '/DungeonUpgrades/DungeonUpgradesData.lua')

@@ -130,6 +130,8 @@ function Frame:GetFrameStrata() return self._strata end
 function Frame:GetFrameLevel() return self._level end
 function Frame:SetClipsChildren(on) self._clips = on and true or false end
 function Frame:SetMovable() end
+function Frame:SetEnabled(on) self._enabled = (on ~= false) end
+function Frame:IsEnabled() return self._enabled ~= false end
 function Frame:EnableMouse() end
 function Frame:EnableMouseWheel() end
 function Frame:RegisterForDrag() end

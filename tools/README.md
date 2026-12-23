@@ -8,8 +8,10 @@ Not part of the game addon (the CurseForge package ignores this folder).
 * `tests_fc.py`: layout and behaviour checks (no leftover stock art, no equal-level overlaps, chips, stepper,
   style switch, fallbacks to the Miami look). Writes preview images to `/tmp`.
 * `du_preview.py [out.png] [time]`: builds the Dungeon Upgrades window with made-up item data and draws it.
-* `tests_du.py`: the same kind of checks for the Dungeon Upgrades window (First Class look, both tabs, sorting,
-  scrolling, opacity, animation switch, fallbacks). If `DU_BEFORE` points to a copy of the earlier `DungeonUpgrades.lua`,
-  it also checks that the Miami and Plain looks are pixel-identical to it.
+* `tests_du.py`: the same kind of checks for the Dungeon Upgrades window (First Class look, both old tabs, sorting,
+  scrolling, opacity, animation switch, fallbacks).
+* `tests_top5.py`: the Top 5 tab of Dungeon Upgrades in every window style (levels 1 to 3, sort order, Back and right
+  click, scroll position, recalculation, the on/off switch in the window, in the Addon Suite 3000 options and with
+  `/du set top5`) and the parts of Dire Maul, Stratholme and Maraudon (every boss of the data has one).
 
 Needs Python 3 with `lupa`, `numpy`, `opencv-python` and `pillow`. It is a stand-in, not the game: always look at the real window too.

@@ -1,7 +1,9 @@
 """Build the Dungeon Upgrades window in the widget simulation with made-up item data and draw it."""
-import sys, os
+import sys, os, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wowsim import *
+
+BUNDLE = json.load(open(ROOT + '/versions.json'))['bundle']     # (the version the simulation pretends to run)
 
 STUBS = r'''
 local NAMES = { "Robe of the Arcane Flame", "Mantle of Whispers", "Bracers of the Old Mage", "Girdle of Quiet Thought", "Ring of the Ember",
@@ -49,7 +51,7 @@ C_Timer.NewTicker = function() return { Cancel = function() end } end
 
 
 def build(style='firstclass', db='', ddb='', du=None, drop=None):
-    sim = Sim(bundle='2.4.0')
+    sim = Sim(bundle=BUNDLE)
     sim.run("MageSuiteDB = { style = '%s'%s }" % (style, db))
     for f in ['Theme', 'ThemeFCData', 'ThemeFC', 'ChangelogData', 'MageSuite']:
         sim.load(ROOT + '/MageSuite/%s.lua' % f)
@@ -59,6 +61,7 @@ def build(style='firstclass', db='', ddb='', du=None, drop=None):
     sim.run("DungeonUpgradesDB = { %s }" % ddb)
     sim.load(ROOT + '/DungeonUpgrades/DungeonUpgradesData.lua')
     n0 = int(sim.run("return #ALL"))
+    sim.run("DU_N0 = %d" % n0)                                  # (frames above this index belong to Dungeon Upgrades)
     sim.load(du or (ROOT + '/DungeonUpgrades/DungeonUpgrades.lua'))
     sim.run("""for i = %d + 1, #ALL do local f = ALL[i]; if f._scripts and f._scripts.OnEvent then f:Fire('OnEvent', 'PLAYER_LOGIN') end end""" % n0)
     return sim
