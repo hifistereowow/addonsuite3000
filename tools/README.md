@@ -32,6 +32,9 @@ Not part of the game addon (the CurseForge package ignores this folder).
   `/mlib` command, and the window in all three styles (shelves, counts, rewards, filters, sort, scrolling, clicks, tooltips, opacity, Escape, the
   game's own lists left alone), the fallbacks, running without the suite, the suite page and its options, the key binding, and that the files hold
   no private data.
+* `tests_suitelist.py`: the addon list of the suite window scrolls: nine and fourteen addons in the First Class, Miami and Plain looks (rows that
+  fit, one row per wheel step, the scroll bar, the opened page always in view, addons that register later, a list that fits leaves the wheel to
+  the options page, dragging the window from the list).
 * `tests_escape.py`: Escape handling, the reload window and `/suite taint`. The suite window (all three styles), Dungeon Upgrades and
   Mage Scrolls must leave the game's own lists alone (`UISpecialFrames` stays empty, `StaticPopupDialogs` is never created, no new
   global outside the suite's names); Escape closes each window and every other key goes on to the game; Mage Scrolls is left alone

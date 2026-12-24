@@ -129,7 +129,7 @@ D.milestones = {
   { n = 25, quest = 82208, name = "Greater Friend of the Library", lvl = 35,
     rewards = { { "Truthseeker's Bow", 277254 }, { "Crest of Elucidation", 277258 }, { "Researcher's Night Light", 277260 } } },
   { n = 35, quest = 84394, name = "Greater Friend of the Library", lvl = 50,
-    rewards = { { "Antique Bulwark", 281637 }, { "Artifact Seeker's Pendant" }, { "Museum Keeper's Chain", 281636 } } },
+    rewards = { { "Antique Bulwark", 281637 }, { "Artifact Seeker's Pendant", 277202 },{ "Museum Keeper's Chain", 281636 } } },
 }
 
 -- Alliance books go to Garion Wendell, Horde books to Owen Thadd (all classes can hand them in; mages also learn Study from the first one).

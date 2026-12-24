@@ -199,6 +199,15 @@ local pool = { fs = {}, toggle = {}, stepper = {}, choice = {}, button = {}, hdr
 local used = { fs = 0, toggle = 0, stepper = 0, choice = 0, button = 0, hdr = 0, chip = 0, tag = 0 }
 local scrollY, contentH = 0, 0
 
+-- The addon list on the left scrolls by whole rows: rows outside the visible range are hidden, the rest are placed from the top.
+local listArea, listBar                  -- its mouse area (wheel, drag) and the scroll indicator
+local listFirst, listCount = 1, 0        -- first visible row, number of rows
+local CLASSIC_LIST = { x = 18, y = 52, step = 34, vis = 12 }          -- rows of the Miami and Plain looks (First Class: FC.LIST)
+local function ListGeo()
+  if fcui then return { x = FC.LIST.x, y = FC.LIST.y, step = FC.LIST.h + FC.LIST.gap, vis = FC.LIST.vis } end
+  return CLASSIC_LIST
+end
+
 local function Acquire(kind, build)
   used[kind] = used[kind] + 1
   local w = pool[kind][used[kind]]
@@ -406,10 +415,53 @@ local function Layout(def)
   if fcui then fcui.SetScroll(0, contentH, fcui.paneH) end
 end
 
+-- mouse wheel on the options page
+local function ScrollPane(delta)
+  local ph = fcui and fcui.paneH or pane:GetHeight()
+  local maxScroll = math.max(0, contentH - ph)
+  scrollY = math.max(0, math.min(maxScroll, scrollY - delta * 40))
+  content:ClearAllPoints(); content:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, scrollY)
+  if fcui then fcui.SetScroll(scrollY, contentH, ph) end
+end
+
+-- the addon list: show the rows from listFirst on, hide the others, update the scroll indicator
+local function PlaceList()
+  local g = ListGeo()
+  for i, b in ipairs(listButtons) do
+    if i > listCount or i < listFirst or i >= listFirst + g.vis then
+      b:Hide()
+    else
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", frame, "TOPLEFT", g.x, -(g.y + (i - listFirst) * g.step))
+      b:Show()
+    end
+  end
+  if fcui then fcui.SetListScroll(listFirst, listCount, g.vis)
+  elseif listBar then listBar.Set(listFirst, listCount, g.vis) end
+end
+
+local function ScrollList(first)
+  local g = ListGeo()
+  first = math.max(1, math.min(first, math.max(1, listCount - g.vis + 1)))
+  if first ~= listFirst then listFirst = first; PlaceList() end
+end
+
+local function ShowRow(id)           -- scroll the list just far enough for this row to be visible
+  local g = ListGeo()
+  for i = 1, listCount do
+    local b = listButtons[i]
+    if b and b.id == id then
+      if i < listFirst then ScrollList(i) elseif i >= listFirst + g.vis then ScrollList(i - g.vis + 1) end
+      return
+    end
+  end
+end
+
 local function Select(id)
   if clog then clog:Hide() end
   selected = id
   db().selected = id
+  if frame then ShowRow(id) end
   for _, b in ipairs(listButtons) do
     if b.SetSelected then b.SetSelected(b.id == id) else b.sel:SetShown(b.id == id) end
   end
@@ -420,15 +472,15 @@ end
 
 local function RebuildList()
   if not frame then return end
-  for _, b in ipairs(listButtons) do b:Hide() end
   local ids = AllIds()
+  listCount = #ids
   for i, id in ipairs(ids) do
     local def = Def(id)
     local b = listButtons[i]
     if not b then
-      b = CreateFrame("Button", nil, frame)
+      b = CreateFrame("Button", nil, listArea)
       if fcui then
-        b:SetFrameLevel(fcui.level)
+        b:SetFrameLevel(fcui.level + 1)
         b:SetSize(FC.LIST.w, FC.LIST.h)
         FC.Row(b)
       else
@@ -443,22 +495,18 @@ local function RebuildList()
       listButtons[i] = b
     end
     b.id = id
-    b:ClearAllPoints()
-    if fcui then
-      b:SetPoint("TOPLEFT", frame, "TOPLEFT", FC.LIST.x, -(FC.LIST.y + (i - 1) * (FC.LIST.h + FC.LIST.gap)))
-    else
-      b:SetPoint("TOPLEFT", frame, "TOPLEFT", 18, -52 - (i - 1) * 34)
-    end
     b.icon:SetTexture(def.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
     if fcui then b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
     b.text:SetText(def.title)
     b:SetScript("OnClick", function() Select(id) end)
     if fcui then b.SetSelected(id == selected) else b.sel:SetShown(id == selected) end
-    b:Show()
   end
+  listFirst = math.max(1, math.min(listFirst, math.max(1, listCount - ListGeo().vis + 1)))
+  PlaceList()
   if not fcui and Suite.Theme and Suite.Theme.Enabled() then Suite.Theme.Touch(frame) end
 end
 Suite.RefreshList = RebuildList
+function Suite.ScrollState() return { pane = scrollY, list = listFirst, rows = listCount } end      -- (read-only, for the tests)
 
 
 ---------------------------------------------------------------- changelog view
@@ -526,6 +574,27 @@ local function BuildChangelog()
     text:ClearAllPoints(); text:SetPoint("TOPLEFT", 0, self.scroll)
   end)
   clog:Hide()
+end
+
+-- thin scroll indicator next to the list of the classic looks (First Class draws its own: fcui.SetListScroll)
+local function MakeListBar(c)
+  local g = ListGeo()
+  local h = g.vis * g.step - 2
+  local sb = CreateFrame("Frame", nil, frame)
+  sb:SetPoint("TOPLEFT", frame, "TOPLEFT", g.x + LIST_W - 10 + 3, -g.y); sb:SetSize(3, h)
+  sb:SetFrameLevel(frame:GetFrameLevel() + 4)
+  local track = sb:CreateTexture(nil, "BACKGROUND"); track:SetAllPoints(sb); track:SetColorTexture(1, 1, 1, 0.08)
+  local thumb = sb:CreateTexture(nil, "ARTWORK"); thumb:SetColorTexture(c[1], c[2], c[3], 0.85)
+  sb.thumb = thumb
+  sb:Hide()
+  function sb.Set(first, total, vis)
+    if total <= vis then sb:Hide(); return end
+    sb:Show()
+    local th = math.max(24, h * vis / total)
+    thumb:SetSize(3, th)
+    thumb:ClearAllPoints(); thumb:SetPoint("TOPLEFT", sb, "TOPLEFT", 0, -((h - th) * (first - 1) / (total - vis)))
+  end
+  return sb
 end
 
 local function BuildWindow()
@@ -605,14 +674,24 @@ local function BuildWindow()
   end
 
   frame:EnableMouseWheel(true)
-  frame:SetScript("OnMouseWheel", function(_, delta)
-    local ph = fcui and fcui.paneH or pane:GetHeight()
-    local maxScroll = math.max(0, contentH - ph)
-    scrollY = math.max(0, math.min(maxScroll, scrollY - delta * 40))
-    content:ClearAllPoints(); content:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, scrollY)
-    if fcui then fcui.SetScroll(scrollY, contentH, ph) end
-  end)
+  frame:SetScript("OnMouseWheel", function(_, delta) ScrollPane(delta) end)
   frame:SetScript("OnShow", function() RefreshWidgets() end)
+
+  -- the addon list: an area for the mouse wheel (and for dragging the window) that holds the rows
+  local g = ListGeo()
+  listArea = CreateFrame("Frame", nil, frame)
+  listArea:SetPoint("TOPLEFT", frame, "TOPLEFT", g.x - 6, -(g.y - 6))
+  listArea:SetSize((fcui and FC.LIST.w or LIST_W - 10) + 12, g.vis * g.step - (fcui and FC.LIST.gap or 2) + 12)
+  if fcui then listArea:SetFrameLevel(fcui.level) end
+  listArea:EnableMouse(true); listArea:EnableMouseWheel(true)
+  listArea:RegisterForDrag("LeftButton")
+  listArea:SetScript("OnDragStart", function() frame:StartMoving() end)
+  listArea:SetScript("OnDragStop", function() frame:StopMovingOrSizing() end)
+  listArea:SetScript("OnMouseWheel", function(_, delta)
+    if listCount > ListGeo().vis then ScrollList(listFirst - delta) else ScrollPane(delta) end   -- a list that fits does not take the wheel
+  end)
+  if not fcui then listBar = MakeListBar(TH and TH.cyan or { 1, 0.82, 0 }) end
+  Suite.listArea, Suite.listBar = listArea, fcui and fcui.listBar or listBar          -- (the tests look at them)
 
   RebuildList()
   local ids = AllIds()

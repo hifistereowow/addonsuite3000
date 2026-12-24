@@ -232,7 +232,8 @@ end
 ---------------------------------------------------------------- the window
 -- layout of the pieces MageSuite.lua puts on top of the art
 FC.W, FC.H = 780, 600
-FC.LIST = { x = 28, y = 97, w = 184, h = 32, gap = 3 }
+-- vis: rows that fit in the glass panel; more rows scroll (MageSuite.lua)
+FC.LIST = { x = 28, y = 97, w = 184, h = 32, gap = 3, vis = 8 }
 -- The scroll pane is a little larger than the visible text column (inset / top) so the glow of buttons that sit at its edge is not cut off.
 FC.PANE = { x = 238, y = 75, w = 500, right = 42, bottom = 224, inset = 14, top = 6 }
 
@@ -312,6 +313,24 @@ local function Build(frame)
     local maxS = contentH - paneH
     thumb:SetHeight(th)
     thumb:ClearAllPoints(); thumb:SetPoint("TOPLEFT", sb, "TOPLEFT", 0, -((294 - th) * math.min(1, scrollY / maxS)))
+  end
+
+  -- scroll indicator at the right edge of the addon list (first visible row, number of rows, rows that fit)
+  local lh = FC.LIST.vis * (FC.LIST.h + FC.LIST.gap) - FC.LIST.gap
+  local lsb = CreateFrame("Frame", nil, frame)
+  lsb:SetPoint("TOPLEFT", frame, "TOPLEFT", FC.LIST.x + FC.LIST.w + 2, -FC.LIST.y); lsb:SetSize(3, lh); lsb:SetFrameLevel(base + 10)
+  local ltrack = lsb:CreateTexture(nil, "BACKGROUND"); ltrack:SetAllPoints(lsb); ltrack:SetColorTexture(1, 1, 1, 0.08)
+  local lthumb = lsb:CreateTexture(nil, "ARTWORK"); Grad(lthumb, "VERTICAL", CYAN, 1, PINK, 1)
+  lthumb:SetPoint("TOPLEFT", lsb, "TOPLEFT", 0, 0); lthumb:SetSize(3, 100)
+  lsb:Hide()
+  ui.made[#ui.made + 1] = lsb
+  ui.listBar = lsb; lsb.thumb = lthumb
+  function ui.SetListScroll(first, total, vis)
+    if total <= vis then lsb:Hide(); return end
+    lsb:Show()
+    local th = math.max(24, lh * vis / total)
+    lthumb:SetHeight(th)
+    lthumb:ClearAllPoints(); lthumb:SetPoint("TOPLEFT", lsb, "TOPLEFT", 0, -((lh - th) * (first - 1) / (total - vis)))
   end
 
   -- animation ---------------------------------------------------------------

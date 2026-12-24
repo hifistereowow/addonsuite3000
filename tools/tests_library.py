@@ -97,17 +97,26 @@ ok &= check('data: quest levels 16 x 20, 8 x 35, 8 x 45, 8 x 60 (as the Warcraft
 ok &= check('data: unique names, known zones, coordinates 0-100, plain text only, unique item IDs', r['bad'] == '', r['bad'])
 r = sim.run('''
 local D = MageLibrary_Data
-local t = {}
+local t, ids35, noid, dup, seen = {}, {}, 0, 0, {}
+for _, b in ipairs(D.books) do if b.item then seen[b.item] = true end end
 for _, m in ipairs(D.milestones) do
-  local rw = {}
-  for _, x in ipairs(m.rewards) do rw[#rw+1] = x[1] .. ":" .. tostring(x[2]) end
+  for _, x in ipairs(m.rewards) do
+    if not x[2] then noid = noid + 1 else
+      if seen[x[2]] then dup = dup + 1 end
+      seen[x[2]] = true
+    end
+    if m.n == 35 then ids35[#ids35+1] = x[1] .. ":" .. tostring(x[2]) end
+  end
   t[#t+1] = m.n .. "/" .. m.quest .. "/" .. m.lvl .. "/" .. #m.rewards
 end
 local lib = D.librarians
-return { ms = table.concat(t, " "), a = lib.Alliance.name .. " " .. lib.Alliance.m, h = lib.Horde.name .. " " .. lib.Horde.m }
+return { ms = table.concat(t, " "), ids35 = table.concat(ids35, ","), noid = noid, dup = dup, a = lib.Alliance.name .. " " .. lib.Alliance.m, h = lib.Horde.name .. " " .. lib.Horde.m }
 ''')
 ok &= check('data: four rewards at 10 / 20 / 25 / 35 books, quests 78150 79536 82208 84394', r['ms'] == '10/78150/1/2 20/79536/20/2 25/82208/35/3 35/84394/50/3', r['ms'])
-ok &= check('data: both librarians', r['a'] == 'Garion Wendell 1453' and r['h'] == 'Owen Thadd 1458', (r['a'], r['h']))
+ok &= check("data: every reward has an item ID (icon and tooltip), none twice, also not a book; the 35 books step has the pendant 277202",
+            r['noid'] == 0 and r['dup'] == 0 and r['ids35'] == "Antique Bulwark:281637,Artifact Seeker's Pendant:277202,Museum Keeper's Chain:281636",
+            (r['noid'], r['dup'], r['ids35']))
+ok &= check('data: both librarians',r['a'] == 'Garion Wendell 1453' and r['h'] == 'Owen Thadd 1458', (r['a'], r['h']))
 
 # ---------------------------------------------------------------- 2. names
 sim = fresh(handed=[], open_window=False)
