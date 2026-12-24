@@ -11,6 +11,29 @@ _G["BINDING_NAME_CLICK MageScrollsButton:LeftButton"] = "Open / close the scroll
 
 local PREFIX = "|cff69ccf0MageScrolls|r: "
 local function say(m) print(PREFIX .. tostring(m)) end
+
+-- Escape closes the list through its own key handler. Nothing is written into the game's own tables (UISpecialFrames is
+-- shared with the stock UI, and a write from an addon marks it as tainted). The list holds secure rows, so it is never touched in
+-- combat: the keys are caught by a small plain frame that is shown while the list is open, and in combat Escape goes on to the game.
+local function CloseOnEscape(list)
+  local kb = CreateFrame("Frame", nil, UIParent)
+  kb:SetSize(1, 1); kb:SetPoint("TOPLEFT", UIParent, "TOPLEFT")      -- (a real place on screen, nothing is anchored to it)
+  kb:EnableKeyboard(true)
+  kb:SetPropagateKeyboardInput(true)
+  kb:Hide()
+  kb:SetScript("OnKeyDown", function(self, key)
+    if key == "ESCAPE" and not InCombatLockdown() then
+      self:SetPropagateKeyboardInput(false)       -- this Escape closes the list and goes no further
+      list:Hide()
+    else
+      self:SetPropagateKeyboardInput(true)        -- every other key, and Escape during combat, goes on to the game
+    end
+  end)
+  list:HookScript("OnShow", function() kb:Show() end)
+  list:HookScript("OnHide", function() kb:Hide() end)
+  if list:IsShown() then kb:Show() end
+end
+
 local DEFAULTS = { hideWhenNone = true, closeAfterUse = false, scale = 1, weaponFilter = true, bankOffer = true, restockTo = 5, hideUtility = true, minLevel = 0 }
 local function Opt(k) local v = MageScrollsDB and MageScrollsDB[k]; if v == nil then return DEFAULTS[k] end return v end
 
@@ -270,7 +293,7 @@ local function Build()
   f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
   f:SetBackdropColor(0.07, 0.01, 0.16, 0.97); f:SetBackdropBorderColor(C.pink[1], C.pink[2], C.pink[3], 1)
   f:SetPoint("BOTTOMLEFT", b, "TOPLEFT", 0, 6); f:Hide()
-  tinsert(UISpecialFrames, "MageScrollsFrame")
+  CloseOnEscape(f)
   f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); f.title:SetPoint("TOPLEFT", 12, -10); f.title:SetText("Mage scrolls")
   f.h1 = f:CreateFontString(nil, "OVERLAY", "GameFontNormal"); f.h1:SetTextColor(C.mint[1], C.mint[2], C.mint[3])
   f.h2 = f:CreateFontString(nil, "OVERLAY", "GameFontNormal"); f.h2:SetTextColor(C.orange[1], C.orange[2], C.orange[3])
@@ -687,11 +710,12 @@ local function BankOpened()
   end)
 end
 -- fallback: whatever bank frame this client uses, show the helper when it appears
+local hooked = {}                              -- (our own list: no marker is written into the game's bank frames)
 local function HookBankFrames()
   for _, name in ipairs({ "BankFrame", "AccountBankPanel", "BankPanel" }) do
     local fr = _G[name]
-    if fr and fr.HookScript and not fr.__msc then
-      fr.__msc = true
+    if fr and fr.HookScript and not hooked[fr] then
+      hooked[fr] = true
       fr:HookScript("OnShow", function() if not bankOpen then BankOpened() end end)
       fr:HookScript("OnHide", function() C_Timer.After(0.2, function() if bankOpen and not (BankFrame and BankFrame:IsShown()) then BankClosed() end end) end)
     end

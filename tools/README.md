@@ -21,5 +21,9 @@ Not part of the game addon (the CurseForge package ignores this folder).
   monster turns the camera, a click does not, the release hands the camera back, the game's own camera turn is left alone,
   the on/off switch, `/mw camera`, `/mw debug`, combat, leaving the world, a game that refuses mouse look, and no stray globals). It plays a
   made-up right mouse button, cursor and mouse look; `WAND_LUA` points the run at a changed copy of `MageWand.lua`.
+* `tests_escape.py`: Escape handling, the reload window and `/suite taint`. The suite window (all three styles), Dungeon Upgrades and
+  Mage Scrolls must leave the game's own lists alone (`UISpecialFrames` stays empty, `StaticPopupDialogs` is never created, no new
+  global outside the suite's names); Escape closes each window and every other key goes on to the game; Mage Scrolls is left alone
+  in combat and never eats a game key; the reload window and its buttons; `/suite taint` against made-up tainted entries.
 
 Needs Python 3 with `lupa`, `numpy`, `opencv-python` and `pillow`. It is a stand-in, not the game: always look at the real window too.

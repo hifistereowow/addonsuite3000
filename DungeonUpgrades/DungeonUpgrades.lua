@@ -10,6 +10,21 @@
 local PREFIX = "|cff69ccf0DungeonUpgrades|r: "
 local function say(m) print(PREFIX .. tostring(m)) end
 
+-- Escape closes the window through its own key handler. Nothing is written into the game's own tables (UISpecialFrames is
+-- shared with the stock UI, and a write from an addon marks it as tainted).
+local function CloseOnEscape(f)
+  f:EnableKeyboard(true)
+  f:SetPropagateKeyboardInput(true)
+  f:SetScript("OnKeyDown", function(self, key)
+    if key == "ESCAPE" then
+      self:SetPropagateKeyboardInput(false)       -- this Escape closes the window and goes no further
+      self:Hide()
+    else
+      self:SetPropagateKeyboardInput(true)        -- every other key goes on to the game
+    end
+  end)
+end
+
 local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local GetItemStats = (C_Item and C_Item.GetItemStats) or GetItemStats
 local IsUsable = (C_Item and C_Item.IsUsableItem) or IsUsableItem
@@ -495,9 +510,7 @@ local function BuildWindow(useFC)
   f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
   f:SetFrameStrata("HIGH"); f:SetClampedToScreen(true)
   f:Hide()
-  local known = false
-  for _, n in ipairs(UISpecialFrames) do if n == "DungeonUpgradesFrame" then known = true end end
-  if not known then tinsert(UISpecialFrames, "DungeonUpgradesFrame") end
+  CloseOnEscape(f)
 
   local FC, FM, fcui = MageSuite and MageSuite.FirstClass, nil, nil
   if useFC then

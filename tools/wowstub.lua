@@ -68,9 +68,16 @@ function Region:SetWidth(w) self._w = w end
 function Region:SetHeight(h) self._h = h end
 function Region:GetWidth() local l, t, r, b = RECT(self); if l then return r - l end return self._w or 0 end
 function Region:GetHeight() local l, t, r, b = RECT(self); if l then return b - t end return self._h or 0 end
-function Region:Show() self._shown = true end
-function Region:Hide() self._shown = false end
-function Region:SetShown(on) self._shown = on and true or false end
+-- (SHOWHIDE_EVENTS is off unless a test turns it on: then showing or hiding a frame runs its OnShow / OnHide handlers and hooks)
+SHOWHIDE_EVENTS = false
+local function setShown(self, on)
+  local was = self._shown ~= false
+  self._shown = on
+  if SHOWHIDE_EVENTS and self._frame and was ~= on then self:Fire(on and "OnShow" or "OnHide") end
+end
+function Region:Show() setShown(self, true) end
+function Region:Hide() setShown(self, false) end
+function Region:SetShown(on) setShown(self, on and true or false) end
 function Region:IsShown() return self._shown ~= false end
 function Region:SetAlpha(a) self._alpha = a end
 function Region:GetAlpha() return self._alpha or 1 end
@@ -136,6 +143,11 @@ function Frame:EnableMouse() end
 function Frame:EnableMouseWheel() end
 function Frame:RegisterForDrag() end
 function Frame:RegisterForClicks() end
+function Frame:SetScale(v) self._scale = v end
+function Frame:GetScale() return self._scale or 1 end
+function Frame:EnableKeyboard(on) self._kb = on and true or false end
+function Frame:SetPropagateKeyboardInput(on) self._prop = on and true or false end
+function Frame:GetPropagateKeyboardInput() return self._prop end
 function Frame:RegisterEvent() end
 function Frame:RegisterUnitEvent() end
 function Frame:SetAttribute(k, v) self._attr = self._attr or {}; self._attr[k] = v end
@@ -300,6 +312,16 @@ SlashCmdList = {}
 StaticPopupDialogs = {}
 function StaticPopup_Show(n) CALLS.popup = n end
 function ReloadUI() CALLS.reload = true end
+IN_COMBAT = false
+function InCombatLockdown() return IN_COMBAT == true end
+-- taint: a test marks what the game would report as tainted, e.g. TAINT[_G] = { StaticPopupDialogs = "MageSuite" }
+TAINT = {}
+function issecurevariable(t, k)
+  if k == nil then k = t; t = _G end
+  local who = TAINT[t] and TAINT[t][k]
+  if who then return false, who end
+  return true
+end
 C_Timer = { After = function(_, fn) fn() end }
 C_AddOns = { GetAddOnMetadata = function(n, k) if k == "X-Bundle-Version" then return BUNDLE or "9.9.9" end return "1.0" end }
 function UnitClass() return "Mage", "MAGE" end

@@ -68,7 +68,7 @@ local function SetStyle(name)
   if name == "Plain" then db().theme = false
   else db().theme = true; db().style = (name == "Miami") and "miami" or "firstclass" end
   print("|cff69ccf0Addon Suite 3000|r: window style set to " .. name .. ". Type /reload to apply it.")
-  if StaticPopup_Show then StaticPopup_Show("MAGESUITE_RELOAD") end
+  Suite.ReloadPrompt()
   if Suite.styleBtn then Suite.styleBtn.SetStyleName(name) end
 end
 function Suite.CycleStyle()
@@ -78,19 +78,93 @@ function Suite.CycleStyle()
   end
   SetStyle(STYLE_NAMES[1])
 end
-StaticPopupDialogs = StaticPopupDialogs or {}
-StaticPopupDialogs["MAGESUITE_RELOAD"] = {
-  text = "Addon Suite 3000: reload the interface now to apply the new window style?",
-  button1 = "Reload now", button2 = "Later",
-  OnAccept = function() ReloadUI() end,
-  timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-}
+---------------------------------------------------------------- Escape key and reload prompt
+-- Nothing in the suite is written into a table or a global that the stock UI owns. UISpecialFrames (the Escape list) and
+-- StaticPopupDialogs (the popup list) are shared with the game: a write from an addon marks them as tainted, and the game
+-- then refuses actions that have nothing to do with the addon (Escape, action bar updates). So the windows close on Escape
+-- through their own key handler, and the reload question is a small window of our own.
+-- (For a window that holds secure buttons the keys go through a separate small frame instead, see Mage Scrolls.)
+function Suite.CloseOnEscape(f)
+  f:EnableKeyboard(true)
+  f:SetPropagateKeyboardInput(true)
+  f:SetScript("OnKeyDown", function(self, key)
+    if key == "ESCAPE" then
+      self:SetPropagateKeyboardInput(false)       -- this Escape closes the window and goes no further
+      self:Hide()
+    else
+      self:SetPropagateKeyboardInput(true)        -- every other key goes on to the game
+    end
+  end)
+end
+
+local prompt
+function Suite.ReloadPrompt()
+  if not prompt then
+    local f = CreateFrame("Frame", "MageSuiteReloadPrompt", UIParent, "BackdropTemplate")
+    f:SetSize(390, 118); f:SetPoint("CENTER", 0, 170)
+    f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true)
+    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+    f:SetBackdropColor(0.06, 0.03, 0.13, 0.97); f:SetBackdropBorderColor(1, 0.18, 0.62, 1)
+    local t = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    t:SetPoint("TOPLEFT", 18, -18); t:SetWidth(354); t:SetJustifyH("LEFT")
+    t:SetText("Addon Suite 3000: reload the interface now to apply the new window style?")
+    local yes = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    yes:SetSize(130, 26); yes:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -8, 16); yes:SetText("Reload now")
+    local no = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    no:SetSize(130, 26); no:SetPoint("BOTTOMLEFT", f, "BOTTOM", 8, 16); no:SetText("Later")
+    StyleBtn(yes, 130, "primary"); StyleBtn(no, 130)
+    yes:SetScript("OnClick", function() ReloadUI() end)
+    no:SetScript("OnClick", function() f:Hide() end)
+    Suite.CloseOnEscape(f)
+    f:Hide()
+    prompt = f
+  end
+  prompt:Show()
+end
+
+---------------------------------------------------------------- taint check (/suite taint)
+-- Lists anything of ours that sits in a global or a table that the stock UI owns. The suite should list nothing: names that
+-- belong to the suite itself (frames, saved variables, slash commands, key binding texts) are left out.
+local OURS = { MageSuite = true, MageScrolls = true, MageGems = true, MageIntel = true, MageWand = true,
+               MageSheepFocus = true, MageTrade = true, DungeonUpgrades = true }
+local function OwnName(k) return k:find("^Mage") or k:find("^DungeonUpgrades") or k:find("^SLASH_") or k:find("^BINDING_") end
+function Suite.TaintReport()
+  local say = function(m) print("|cff69ccf0Addon Suite 3000|r: " .. m) end
+  if not issecurevariable then say("taint check: this game version has no issecurevariable."); return end
+  local found, n = {}, 0
+  local function Note(name, who)
+    n = n + 1
+    if n <= 20 then found[#found + 1] = "  " .. name .. "  (" .. who .. ")" end
+  end
+  for k in pairs(_G) do
+    if type(k) == "string" and not OwnName(k) then
+      local secure, who = issecurevariable(_G, k)
+      if not secure and OURS[who or ""] then Note(k, who) end
+    end
+  end
+  for _, tn in ipairs({ "UISpecialFrames", "StaticPopupDialogs" }) do
+    local t = _G[tn]
+    if type(t) == "table" then
+      for key in pairs(t) do
+        local secure, who = issecurevariable(t, key)
+        if not secure and OURS[who or ""] then Note(tn .. "[" .. tostring(key) .. "]", who) end
+      end
+    end
+  end
+  if n == 0 then
+    say("taint check: nothing of ours sits in a game global or table.")
+  else
+    say("taint check: " .. n .. " thing(s) of ours sit in game names (a game name is not ours to change):")
+    for _, l in ipairs(found) do print(l) end
+    if n > #found then print("  ... and " .. (n - #found) .. " more") end
+  end
+end
 
 local function BuiltIn()
   return {
     id = SUITE_ID, title = "Suite settings", icon = "Interface\\Icons\\INV_Misc_Gear_01",
     notes = "Settings for this window. Every addon you add to the suite gets its own page in the list on the left.",
-    commands = { "/suite  (or /ms)  - open or close this window" },
+    commands = { "/suite  (or /ms)  - open or close this window", "/suite taint  - check that the suite leaves the game's own tables alone" },
     options = {
       { type = "toggle", label = "Show minimap button",
         get = function() return not db().minimap.hide end,
@@ -465,7 +539,7 @@ local function BuildWindow()
   frame:SetMovable(true); frame:EnableMouse(true); frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", frame.StartMoving); frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
   frame:SetFrameStrata("HIGH"); frame:SetClampedToScreen(true); frame:Hide()
-  tinsert(UISpecialFrames, "MageSuiteFrame")
+  Suite.CloseOnEscape(frame)
 
   fcui = nil
   if FC and FC.Active() then
@@ -653,10 +727,12 @@ SlashCmdList["MAGESUITE"] = function(msg)
     Suite.Open(); Suite.ShowChangelog(true)
   elseif msg == "list" then
     for _, id in ipairs(Suite.order) do print("|cff69ccf0Addon Suite 3000|r: " .. Suite.registry[id].title) end
+  elseif msg == "taint" then
+    Suite.TaintReport()
   else
     for _, id in ipairs(Suite.order) do
       if id:lower() == msg or Suite.registry[id].title:lower() == msg then Suite.Open(id) return end
     end
-    print("|cff69ccf0Addon Suite 3000|r: /suite  |  /suite minimap  |  /suite list  |  /suite version  |  /suite changelog  |  /suite <addon name>")
+    print("|cff69ccf0Addon Suite 3000|r: /suite  |  /suite minimap  |  /suite list  |  /suite version  |  /suite changelog  |  /suite taint  |  /suite <addon name>")
   end
 end
