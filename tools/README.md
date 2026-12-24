@@ -32,6 +32,16 @@ Not part of the game addon (the CurseForge package ignores this folder).
   `/mlib` command, and the window in all three styles (shelves, counts, rewards, filters, sort, scrolling, clicks, tooltips, opacity, Escape, the
   game's own lists left alone), the fallbacks, running without the suite, the suite page and its options, the key binding, and that the files hold
   no private data.
+* `mr_sim.py`, `mr_preview.py [out folder]`: build the Mage Reagents window in the simulation with a made-up vendor (prices, packs, stock, tokens), bags
+  (ordinary bags, quivers, a bag that is suddenly full), purse and item data, and draw it in all three window styles (a rogue at a vendor, a hunter with
+  arrows, a warrior with an empty list). `mr_sim.py` is the shared part: timers a test can run, the game's merchant and bag functions, `BuyMerchantItem`
+  with both meanings of the quantity, the cursor and a tooltip that remembers what it was given.
+* `tests_reagents.py`: Mage Reagents: the data (reagents per class, no item twice), the settings kept per class without any character name, buying (the
+  maximum is never passed, whole packs, chunks of a stack, both meanings of the quantity), the limits (gold, gold to keep, spending per visit, stock,
+  bag space with started stacks, free slots to keep, quivers and ammo pouches, tokens), one automatic pass per visit, Shift, the off switch, mishaps
+  (gold gone, vendor closed, bags full, the vendor list moving, prices not there yet), the older vendor function, your own items (link, number, drag),
+  every `/mreg` command, and the window in all three styles (rows, ticks, the buttons, typing a number, scrolling, drop box, the preview of what would
+  be bought, Escape), the fallbacks, running without the suite, the suite page and its options, the key binding, and that the files hold no private data.
 * `tests_suitelist.py`: the addon list of the suite window scrolls: nine and fourteen addons in the First Class, Miami and Plain looks (rows that
   fit, one row per wheel step, the scroll bar, the opened page always in view, addons that register later, a list that fits leaves the wheel to
   the options page, dragging the window from the list).

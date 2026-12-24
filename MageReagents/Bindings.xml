@@ -1,0 +1,5 @@
+<Bindings>
+  <Binding name="MAGEREAGENTS_TOGGLE" header="MAGEREAGENTS" category="ADDONS">
+    MageReagents_Toggle()
+  </Binding>
+</Bindings>

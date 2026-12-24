@@ -294,6 +294,13 @@ rt[..., 3] = 1.0
 save_tga('fc_ml_title', np.clip(np.rint(rt * 255), 0, 255).astype(np.uint8))
 DATA['ml_title'] = ('fc_ml_title', (L.W - mlt.shape[1] / S) / 2, 0, mlt.shape[1] / S, mlt.shape[0] / S, {})
 
+# ------------------------------------------------------------------ Mage Reagents window (860 x 650, the same scene and glass table, see art/mr_art.py)
+mrt = load(EXP + '/mr_title.png')
+rt = resize(mrt, 1024, 256)
+rt[..., 3] = 1.0
+save_tga('fc_mr_title', np.clip(np.rint(rt * 255), 0, 255).astype(np.uint8))
+DATA['mr_title'] = ('fc_mr_title', (L.W - mrt.shape[1] / S) / 2, 0, mrt.shape[1] / S, mrt.shape[0] / S, {})
+
 # ------------------------------------------------------------------ UI primitives (64x64 unless noted)
 SS = 8
 
