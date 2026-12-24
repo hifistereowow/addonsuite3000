@@ -35,4 +35,5 @@ MageSuite.FCData = {
   mi_title = { file = "fc_mi_title", x = 22, y = 0, w = 256, h = 64 },
   ml_title = { file = "fc_ml_title", x = 242, y = 0, w = 376, h = 128 },
   mr_title = { file = "fc_mr_title", x = 233.5, y = 0, w = 393, h = 128 },
+  mp_title = { file = "fc_mp_title", x = 244.5, y = 0, w = 371, h = 128 },
 }

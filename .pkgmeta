@@ -10,6 +10,7 @@ move-folders:
   AddonSuite3000/MageTrade: MageTrade
   AddonSuite3000/MageLibrary: MageLibrary
   AddonSuite3000/MageReagents: MageReagents
+  AddonSuite3000/MagePortals: MagePortals
   AddonSuite3000/DungeonUpgrades: DungeonUpgrades
 
 ignore:

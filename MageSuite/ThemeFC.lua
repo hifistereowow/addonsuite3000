@@ -587,6 +587,27 @@ function FC.BuildMR(frame)
   return nil, FC.mrError
 end
 
+---------------------------------------------------------------- Mage Portals window (860 x 650)
+-- The same scene and glass table with the neon sign "Mage Portals". MagePortals.lua puts the heading and the view tabs at the top
+-- of the table, the column titles under them, and the list of requests at rows (its scroll indicator is drawn at the right end).
+FC.MP = {
+  W = 860, H = 650,
+  panel = { x = 16, y = 66, w = 828, h = 448 },
+  line = 149,                                       -- hairline under the column titles (y in the window)
+  rows = { x = 26, y = 154, w = 792, h = 26, count = 11 },
+}
+
+-- Same contract as FC.BuildDU.
+function FC.BuildMP(frame)
+  FC.partialMP = nil
+  local ok, res = pcall(BuildDU, frame, { layout = FC.MP, title = "mp_title", partial = "partialMP" })
+  if ok then FC.mpUI = res; return res end
+  FC.mpError = tostring(res)
+  if FC.partialMP then for _, f in ipairs(FC.partialMP.made) do pcall(f.Hide, f) end end
+  FC.partialMP = nil
+  return nil, FC.mpError
+end
+
 ---------------------------------------------------------------- Intellect window (300 x 210)
 -- The drive scene in a small window for Mage Intel: neon title on top, a glass panel for the buff list and the road with the
 -- convertible along the bottom edge. Pictures of the main window are reused at a small scale (car 25 %, palms 35 %).

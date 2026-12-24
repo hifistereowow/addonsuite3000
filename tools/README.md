@@ -42,6 +42,18 @@ Not part of the game addon (the CurseForge package ignores this folder).
   (gold gone, vendor closed, bags full, the vendor list moving, prices not there yet), the older vendor function, your own items (link, number, drag),
   every `/mreg` command, and the window in all three styles (rows, ticks, the buttons, typing a number, scrolling, drop box, the preview of what would
   be bought, Escape), the fallbacks, running without the suite, the suite page and its options, the key binding, and that the files hold no private data.
+* `mp_sim.py`, `mp_preview.py [out folder]`: build the Mage Portals windows in the simulation with made-up chat (lines in every channel, whispers, trade
+  windows, group changes, casts) and draw the list, the Prices, Message and Stats views and the small queue in all three window styles.
+  `mp_sim.py` is the shared part: timers a test can run, chat events with the game's argument order, the party and invite functions, friends and the
+  ignore list, the locked chat, trade money, spells, runes in the bags, sounds, and a recorder for every whisper that is sent.
+* `tests_portals_parse.py`: the chat reader on a pile of made-up lines (requests, adverts, other places, German lines, short names such as if or darn,
+  prices, tips, free portals, colour codes, links and icons, whispers). Plain Lua functions, no widgets.
+* `tests_portals.py`: Mage Portals: requests per channel and what is filtered (own lines, ignored players, the other faction, unlearned portals, the city you
+  stand in), merging repeated asks, locked chat and hidden values, the market of other mages' adverts, the whisper (price per city, friends discount,
+  words, invite modes, full group, not the leader, a whisper that fails), payments (short, paid, one cast serves the group, Reagent Economy, the kick
+  timer), expiry and order, stats and that nothing private is saved, the runes warning, every `/mport` command, and the windows in all three styles (list,
+  clicks with Shift, Ctrl and the menu, the order that holds still under the mouse, prices, messages, stats, the small queue, the trade window hint,
+  Escape, opacity, key bindings, the suite page and its options), the fallbacks, and a Horde mage.
 * `tests_suitelist.py`: the addon list of the suite window scrolls: nine and fourteen addons in the First Class, Miami and Plain looks (rows that
   fit, one row per wheel step, the scroll bar, the opened page always in view, addons that register later, a list that fits leaves the wheel to
   the options page, dragging the window from the list).

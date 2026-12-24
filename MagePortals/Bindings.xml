@@ -1,0 +1,11 @@
+<Bindings>
+  <Binding name="MAGEPORTALS_TOGGLE" header="MAGEPORTALS" category="ADDONS">
+    MagePortals_Toggle()
+  </Binding>
+  <Binding name="MAGEPORTALS_QUEUE" category="ADDONS">
+    MagePortals_ToggleQueue()
+  </Binding>
+  <Binding name="MAGEPORTALS_NEXT" category="ADDONS">
+    MagePortals_QuoteNext()
+  </Binding>
+</Bindings>

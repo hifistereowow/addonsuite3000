@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Mage Portals
+## Notes: Watches the chat for portal requests, lists them, and whispers your price when you left-click one. Keeps a price per city, can invite the customer, tracks the payment and the cast, and shows what other mages ask. For mages.
+## Version: 1.0
+## OptionalDeps: MageSuite
+## SavedVariables: MagePortalsDB
+MagePortalsData.lua
+MagePortalsParse.lua
+MagePortals.lua
+MagePortalsUI.lua
