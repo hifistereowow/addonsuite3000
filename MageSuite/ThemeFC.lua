@@ -970,6 +970,14 @@ function FC.Row(b)
   dot:SetPoint("RIGHT", b, "RIGHT", -9, 0); dot:SetVertexColor(0.37, 0.88, 0.54, 1)
   local dg = b:CreateTexture(nil, "ARTWORK", nil, 2); dg:SetTexture(D.media .. "fc_blob.tga"); dg:SetBlendMode("ADD")
   dg:SetSize(16, 16); dg:SetPoint("CENTER", dot, "CENTER", 0, 0); dg:SetVertexColor(0.37, 0.88, 0.54, 0.6)
+  st.dot, st.glow = dot, dg
+  -- the status dot: green with a glow while the addon is switched on, plain grey without a glow when it is off (MageSuite.lua decides which)
+  function b.SetActive(on)
+    local c = on and { 0.37, 0.88, 0.54 } or { 0.46, 0.46, 0.52 }
+    dot:SetVertexColor(c[1], c[2], c[3], 1)
+    dg:SetVertexColor(c[1], c[2], c[3], 0.6)
+    dg:SetShown(on and true or false)
+  end
   function b.SetSelected(on)
     show(on and true or false)
     if on then b.text:SetTextColor(1, 1, 1) else b.text:SetTextColor(ROW[1], ROW[2], ROW[3]) end

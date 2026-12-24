@@ -629,6 +629,12 @@ end
 return { toggles = tostring(c.auto) .. "/" .. tostring(c.shiftSkips) .. "/" .. tostring(c.announce), steps = table.concat(steps, ","), free = c.freeSlots, spend = c.spend, reserve = c.reserve, alpha = c.alpha }
 ''')
 check('suite: the toggles read and write the settings', r['toggles'] == 'false/false/false', dict(r))
+dot = sim.run("local on, why = MageSuite.IsActive('MageReagents'); return { on, why }")
+check('suite dot: automatic buying off = grey, with the reason', dot[1] is False and 'Automatic buying is switched off' in dot[2] and '/mreg on' in dot[2], dict(dot))
+sim.run("SlashCmdList['MAGEREAGENTS']('on')")
+check('suite dot: /mreg on = green', sim.run("local on = MageSuite.IsActive('MageReagents'); return on") is True)
+sim.run("SlashCmdList['MAGEREAGENTS']('off')")
+check('suite dot: /mreg off = grey', sim.run("local on = MageSuite.IsActive('MageReagents'); return on") is False)
 check('suite: the steppers read and write (free slots, spend, keep gold, opacity)', r['steps'] == '10,1000,1000,100' and r['free'] == 10 and r['spend'] == 1000 and r['reserve'] == 1000, dict(r))
 sim.run("local o = MageSuite.registry.MageReagents.options; for _, x in ipairs(o) do if x.type == 'stepper' and x.fmt == '%d%%' then x.set(40) end end")
 check('suite: the opacity setting reaches the window', abs(sim.run("return MageReagents.Config().alpha") - 0.4) < 1e-9)

@@ -57,6 +57,10 @@ Not part of the game addon (the CurseForge package ignores this folder).
 * `tests_suitelist.py`: the addon list of the suite window scrolls: nine and fourteen addons in the First Class, Miami and Plain looks (rows that
   fit, one row per wheel step, the scroll bar, the opened page always in view, addons that register later, a list that fits leaves the wheel to
   the options page, dragging the window from the list).
+* `tests_status.py`: the status dot in the addon list of the suite window: green while an addon is on, grey when it is switched off (First Class,
+  Miami and Plain; the glow of the First Class dot goes with it), no switch counts as on, a failing switch never greys an addon, the dots follow an
+  option click at once and a switch used elsewhere within half a second, the tooltip says Active or Switched off and why, the Suite settings row stays
+  green, and Mage Trade's own switch. The switches of the other addons are checked in their own test files.
 * `tests_escape.py`: Escape handling, the reload window and `/suite taint`. The suite window (all three styles), Dungeon Upgrades and
   Mage Scrolls must leave the game's own lists alone (`UISpecialFrames` stays empty, `StaticPopupDialogs` is never created, no new
   global outside the suite's names); Escape closes each window and every other key goes on to the game; Mage Scrolls is left alone

@@ -923,6 +923,7 @@ local function RegisterWithSuite()
     version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageReagents", "Version") or nil end)(),
     notes = "Buys your class reagents for you. Tick the reagents you want in a list made for your class, say how many you want to carry at most, and they are topped up whenever you open a vendor that sells them. Works on every class.",
     open = function() Toggle() end,
+    active = function() return cfg and cfg.auto and true or false, "Automatic buying is switched off (the Buy now button still works). Tick \"Buy the ticked reagents when I open a vendor\" on its page, or type /mreg on." end,
     commands = { "/mreg  - open the reagent list", "/mreg buy  - buy at the open vendor now", "/mreg on | off  - buy automatically when a vendor opens",
                  "/mreg list  - the list in chat", "/mreg set NAME NUMBER  - keep up to NUMBER (0 = off)", "/mreg all NUMBER  - the same maximum for every reagent",
                  "/mreg add ITEMLINK  or  /mreg remove NAME  - your own items", "/mreg reset confirm  - start over for this class", "/mreg debug  - what the vendor and the game say" },

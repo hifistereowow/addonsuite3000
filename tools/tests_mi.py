@@ -215,6 +215,16 @@ ok &= check('"Reset position" in the options clears the saved position', reset i
 p = sim.run("return { MageIntelFrame:GetPoint() }")
 ok &= check('... and puts the window back (centre, 140 up)', list(p.values())[0] == 'CENTER' and list(p.values())[4] == 140, list(p.values()))
 
+# the status dot of the suite list: green while tracking is on, grey when "Enabled" is unticked
+sim = new()
+r = sim.run("local on, why = MageSuite.IsActive('MageIntel'); return { on, why }")
+ok &= check('suite dot: tracking on = green', r[1] is True, dict(r))
+sim.run("for _, o in ipairs(MageSuite.registry.MageIntel.options) do if o.label == 'Enabled' then o.set(false) end end")
+r = sim.run("local on, why = MageSuite.IsActive('MageIntel'); return { on, why }")
+ok &= check('suite dot: "Enabled" unticked = grey, with the reason', r[1] is False and 'switched off' in r[2] and 'Enabled' in r[2], dict(r))
+sim.run("for _, o in ipairs(MageSuite.registry.MageIntel.options) do if o.label == 'Enabled' then o.set(true) end end")
+ok &= check('suite dot: ticked again = green', sim.run("local on = MageSuite.IsActive('MageIntel'); return on") is True)
+
 # ------------------------------------------------------------------------------------------------ 3. new warning once, then quiet
 print('== warning')
 sim = new(members=[("Arcanus", "MAGE", True, None), ("Holyshot", "PRIEST", True, 1500)])

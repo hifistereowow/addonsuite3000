@@ -244,6 +244,7 @@ function MageWand_RegisterSuite()
     title = "Wand Right-Click", shortTitle = "Wand Right-Click",
     icon = "Interface\\Icons\\INV_Wand_07", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageWand", "Version") or nil end)(),
     notes = "Right click a hostile, living monster to target it and start your wand attack. Friendly units, NPCs, corpses and the empty world keep the normal right click, so looting and camera turning work as usual. Hold the button and drag on a monster and the camera turns as well.",
+    active = function() return Opt("enabled") and true or false, "The wand right click is switched off. Tick Enabled on its page or type /mw on." end,
     commands = { "/mw  - status", "/mw on | off", "/mw mod none|shift|ctrl|alt", "/mw target on|off", "/mw camera on|off", "/mw debug on|off  - camera messages in the chat" },
     options = {
       { type = "header", label = "Wand right click" },

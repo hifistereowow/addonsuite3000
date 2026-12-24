@@ -253,6 +253,7 @@ function MageTrade_RegisterSuite()
     title = "Trade Food and Water", shortTitle = "Trade Food and Water",
     icon = "Interface\\Icons\\INV_Misc_Food_73CinnamonRoll", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageTrade", "Version") or nil end)(),
     notes = "When a trade window is open, a water button and a food button always appear next to it. Left-click puts a stack into the trade. Right-click always casts the highest rank of Conjure Water or Conjure Food.",
+    active = function() return Opt("enabled") and true or false, "The trade buttons are switched off. Tick \"Show the buttons while trading\" on its page." end,
     commands = { "/mt  - status", "/mt scan  - list the conjured items found in your bags", "/mt side left|right", "/mt scale 1.2" },
     options = {
       { type = "header", label = "Trade buttons" },

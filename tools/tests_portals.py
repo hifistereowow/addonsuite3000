@@ -688,6 +688,13 @@ for i in range(1, n_opts + 1):
     if r != 'ok':
         ok_all = False; print('   option', i, r)
 check('every option of the suite page reads and writes its setting', ok_all)
+# the status dot of the suite list: green while watching the chat, grey when not (and on a character that is not a mage)
+r = arr(sim, "local a = MageSuite.IsActive('MagePortals'); SlashCmdList['MAGEPORTALS']('off'); local b, why = MageSuite.IsActive('MagePortals'); SlashCmdList['MAGEPORTALS']('on'); local c = MageSuite.IsActive('MagePortals'); return { a, b, why, c }")
+check('suite dot: watching = green, /mport off = grey with the reason, /mport on = green', r[0] is True and r[1] is False and 'Not watching' in r[2] and '/mport on' in r[2] and r[3] is True, r)
+sim = full(cls=('Warrior', 'WARRIOR'))
+r = arr(sim, "local a, why = MageSuite.IsActive('MagePortals'); return { a, why }")
+check('suite dot: a character that is not a mage = grey, "is for mages"', r[0] is False and 'for mages' in r[1], r)
+sim = full()
 check('the suite page opens the window', one(sim, "MageSuite.registry.MagePortals.open(); return MagePortals.UI():IsShown()") is True)
 sim.run("MagePortals.UI():Hide(); MageSuite.Open('MagePortals'); TICK(4)")
 check('the suite opens its page without errors', not chat_has(sim, 'error') and not chat_has(sim, 'could not'), chat(sim))

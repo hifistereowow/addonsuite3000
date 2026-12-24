@@ -379,6 +379,21 @@ tog['set'](True)
 check('... on again', sim.run("return MageWandDB.camera") is True and cam_shown(sim))
 note = [o for o in opts if o.get('type') == 'text'][0]['label']
 check('the note explains the drag and the modifier key', 'drag' in note and 'modifier' in note and 'drag does not turn' not in note, note)
+# the status dot of the suite list: green while the wand is on, grey after /mw off
+act = page['active']
+check('the page has an active() for the status dot', act is not None)
+r = act()
+check('... on: green', r[0] is True, r)
+sim.run("SlashCmdList.MAGEWAND('off')")
+r = act()
+check('... /mw off: grey, with a reason that names /mw on', r[0] is False and 'switched off' in r[1] and '/mw on' in r[1], r)
+sim.run("SlashCmdList.MAGEWAND('on')")
+check('... /mw on: green again', act()[0] is True)
+enabled = [o for o in opts if o.get('label') == 'Enabled'][0]
+enabled['set'](False)
+check('... the Enabled box on the page greys it too', act()[0] is False)
+enabled['set'](True)
+check('... and ticking it turns it green again', act()[0] is True)
 cmds = [str(c) for c in page['commands'].values()]
 check('the commands list has /mw camera and /mw target', '/mw camera on|off' in cmds and '/mw target on|off' in cmds, cmds)
 check('... and /mw debug', any(c.startswith('/mw debug on|off') for c in cmds), cmds)

@@ -9,6 +9,7 @@
 --       icon    = "Interface\\Icons\\INV_Misc_Gear_01",
 --       version = "1.0",
 --       open    = function() ... end,                  -- optional: shows an "Open" button
+--       active  = function() return true end,          -- optional: false (and a reason) = switched off: the dot in the list turns grey
 --       commands = { "/my  - open", "/my help" },      -- optional: listed on the page
 --       options = {                                    -- optional (table or function returning one)
 --         { type = "header",  label = "General" },
@@ -21,6 +22,9 @@
 --       },
 --     })
 --   end
+--
+--   MageSuite.IsActive(id)       -> on, why     (the same answer the dot shows)
+--   MageSuite.RefreshStatus()      repaints the dots at once (the open window also does it twice a second)
 
 MageSuite = MageSuite or {}
 local function Meta(name, key)
@@ -240,7 +244,10 @@ local function FS(font, width)
   return f
 end
 
-local function RefreshWidgets() for _, w in ipairs(widgets) do w.Update() end end
+local function RefreshWidgets()
+  for _, w in ipairs(widgets) do w.Update() end
+  if Suite.RefreshStatus then Suite.RefreshStatus() end
+end
 
 -- plain group chip for the classic looks (First Class has its own, see ThemeFC.lua)
 local function ClassicChip(parent)
@@ -470,6 +477,52 @@ local function Select(id)
   if frame and not fcui and Suite.Theme and Suite.Theme.Enabled() then Suite.Theme.Touch(frame) end
 end
 
+---------------------------------------------------------------- the status dot of a row
+-- An addon may pass  active = function() return true | false, "why" end  when it registers. false means it is switched off: its dot
+-- in the list turns grey and the tooltip says why. No function, a function that fails, or an answer of nil: the addon counts as on.
+local DOT_ON, DOT_OFF = { 0.37, 0.88, 0.54 }, { 0.46, 0.46, 0.52 }
+function Suite.IsActive(id)
+  local def = Suite.registry[id]
+  if not def or type(def.active) ~= "function" then return true end
+  local ok, on, why = pcall(def.active)
+  if not ok then return true end
+  return on ~= false, why
+end
+
+local function PaintDot(b, on)
+  if b.paintedOn == on then return end
+  b.paintedOn = on
+  if fcui then b.SetActive(on)                                -- First Class: round dot with a glow (ThemeFC.lua)
+  else local c = on and DOT_ON or DOT_OFF; b.dot:SetVertexColor(c[1], c[2], c[3], 1) end
+end
+
+function Suite.RefreshStatus()
+  for i = 1, listCount do
+    local b = listButtons[i]
+    if b and b.id then
+      local on, why = Suite.IsActive(b.id)
+      b.on, b.why = on, why
+      PaintDot(b, on)
+    end
+  end
+end
+
+local function RowTip(b)
+  local def = b.id and b.id ~= SUITE_ID and Suite.registry[b.id]
+  if not def then return end
+  GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+  GameTooltip:SetText(def.title or b.id, 1, 1, 1)
+  local on, why = Suite.IsActive(b.id)
+  if on then
+    GameTooltip:AddLine("Active", DOT_ON[1], DOT_ON[2], DOT_ON[3])
+    if type(def.active) ~= "function" then GameTooltip:AddLine("This addon has no on/off switch.", 0.7, 0.7, 0.75, true) end
+  else
+    GameTooltip:AddLine("Switched off", 0.8, 0.8, 0.85)
+    if why then GameTooltip:AddLine(why, 0.7, 0.7, 0.75, true) end
+  end
+  GameTooltip:Show()
+end
+
 local function RebuildList()
   if not frame then return end
   local ids = AllIds()
@@ -491,7 +544,13 @@ local function RebuildList()
         b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetSize(24, 24); b.icon:SetPoint("LEFT", 4, 0)
         b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         b.text:SetPoint("LEFT", b.icon, "RIGHT", 6, 0); b.text:SetWidth(LIST_W - 56); b.text:SetJustifyH("LEFT")
+        b.dot = b:CreateTexture(nil, "ARTWORK"); b.dot:SetSize(6, 6); b.dot:SetPoint("RIGHT", b, "RIGHT", -5, 0)
+        local media = Suite.FCData and Suite.FCData.media
+        if media then b.dot:SetTexture(media .. "fc_disc.tga") else b.dot:SetColorTexture(1, 1, 1, 1) end
+        b.dot:SetVertexColor(DOT_ON[1], DOT_ON[2], DOT_ON[3], 1)
       end
+      b:SetScript("OnEnter", RowTip)
+      b:SetScript("OnLeave", function() GameTooltip:Hide() end)
       listButtons[i] = b
     end
     b.id = id
@@ -503,6 +562,7 @@ local function RebuildList()
   end
   listFirst = math.max(1, math.min(listFirst, math.max(1, listCount - ListGeo().vis + 1)))
   PlaceList()
+  Suite.RefreshStatus()
   if not fcui and Suite.Theme and Suite.Theme.Enabled() then Suite.Theme.Touch(frame) end
 end
 Suite.RefreshList = RebuildList
@@ -676,6 +736,8 @@ local function BuildWindow()
   frame:EnableMouseWheel(true)
   frame:SetScript("OnMouseWheel", function(_, delta) ScrollPane(delta) end)
   frame:SetScript("OnShow", function() RefreshWidgets() end)
+  local tick, since = CreateFrame("Frame", nil, frame), 0           -- (runs only while the window is shown) a switch used elsewhere, such as /mw off, shows here
+  tick:SetScript("OnUpdate", function(_, dt) since = since + dt; if since >= 0.5 then since = 0; Suite.RefreshStatus() end end)
 
   -- the addon list: an area for the mouse wheel (and for dragging the window) that holds the rows
   local g = ListGeo()

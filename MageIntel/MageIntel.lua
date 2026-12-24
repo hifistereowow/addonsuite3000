@@ -467,6 +467,7 @@ function MageIntel_RegisterSuite()
     icon = "Interface\\Icons\\Spell_Holy_MagicalSentry", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageIntel", "Version") or nil end)(),
     notes = "Watches Arcane Intellect and Arcane Brilliance on you and your group, skips classes that do not use mana, warns you when someone needs a rebuff and gives you one button to cast it.",
     commands = { "/intel  (or /mi)  - status", "/mi check", "/mi list  - who is tracked", "/mi groups 1 2 3  - track only these raid groups", "/mi groups all  - track every group", "/mi debug  - why someone counts as missing", "Shift+drag the window to move it" },
+    active = function() return Opt("enabled") and true or false, "Buff tracking is switched off. Tick Enabled on its page." end,
     options = opts,
   })
 end

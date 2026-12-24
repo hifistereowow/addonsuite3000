@@ -1024,6 +1024,10 @@ local function RegisterWithSuite()
     version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MagePortals", "Version") or nil end)(),
     notes = "Watches the chat for people who ask for a portal and lists them. Left-click a request and the player gets your price as a whisper (and a group invite: on WoW Forever only your group can use your portal). The trade window and your cast tell you when it is paid and done.",
     open = function() M.ToggleWindow() end,
+    active = function()
+      if not M.IsMage() then return false, "Mage Portals is for mages: it does nothing on this character." end
+      return (C and C.watch) and true or false, "Not watching the chat for requests. Tick \"Watch the chat for portal requests\" on its page or type /mport on."
+    end,
     commands = { "/mport  - the list of requests", "/mport queue  - the small queue", "/mport on | off  - watch the chat", "/mport price [CITY] 5g  - your price",
                  "/mport msg TEXT  - the whisper ({name} {dest} {price} {city})", "/mport invite quote | pay | never", "/mport next  - whisper the price to the first request",
                  "/mport list | quote NAME | ignore NAME | stats | clear", "/mport test LINE  - what the addon makes of a chat line", "/mport mock  - three sample requests", "/mport debug" },

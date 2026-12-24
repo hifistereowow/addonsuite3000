@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Addon Suite 3000
 ## Notes: One window and one minimap button for all your addons: open them, change their settings, see their commands.
-## Version: 1.14.0
-## X-Bundle-Version: 2.9.0
+## Version: 1.14.1
+## X-Bundle-Version: 2.9.1
 ## SavedVariables: MageSuiteDB
 Theme.lua
 ThemeFCData.lua
