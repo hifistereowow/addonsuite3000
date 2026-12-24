@@ -1,0 +1,5 @@
+<Bindings>
+  <Binding name="MAGELIBRARY_TOGGLE" header="MAGELIBRARY" category="ADDONS">
+    MageLibrary_Toggle()
+  </Binding>
+</Bindings>

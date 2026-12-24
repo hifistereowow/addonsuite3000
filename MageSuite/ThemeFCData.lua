@@ -33,4 +33,5 @@ MageSuite.FCData = {
   mi_bg_bot = { file = "fc_mi_bg_bot", x = 0, y = 148, w = 300, h = 62 },
   mi_glass = { file = "fc_mi_glass", x = 12, y = 50, w = 276, h = 108 },
   mi_title = { file = "fc_mi_title", x = 22, y = 0, w = 256, h = 64 },
+  ml_title = { file = "fc_ml_title", x = 242, y = 0, w = 376, h = 128 },
 }

@@ -92,10 +92,10 @@ class Sim:
         if path in self.tex:
             return self.tex[path]
         p = str(path).replace('\\', '/')                     # (a number is a file id: drawn as a stand-in icon)
-        m = re.search(r'MageSuite/Media/(.+)$', p)
+        m = re.search(r'(MageSuite|MageLibrary)/Media/(.+)$', p)
         t = None
         if m:
-            f = MEDIA + m.group(1)
+            f = ROOT + '/' + m.group(1) + '/Media/' + m.group(2)
             if not os.path.exists(f):
                 f = f + '.tga'
             t = np.asarray(Image.open(f).convert('RGBA')).astype(np.float32) / 255.0

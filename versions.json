@@ -1,14 +1,15 @@
 {
-  "bundle": "2.6.2",
+  "bundle": "2.7.0",
   "date": "2026-12-24",
   "addons": {
-    "MageSuite": "1.11.1",
+    "MageSuite": "1.12.0",
     "MageScrolls": "1.9.2",
     "MageGems": "1.7",
     "MageIntel": "1.7",
     "MageWand": "1.2",
     "MageSheepFocus": "2.1",
     "MageTrade": "1.1.1",
+    "MageLibrary": "1.0",
     "DungeonUpgrades": "3.7.1"
   }
 }

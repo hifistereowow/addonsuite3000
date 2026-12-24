@@ -381,15 +381,19 @@ FC.DU = {
   rows = { x = 26, y = 150, w = 808, h = 22, count = 16 },
 }
 
-local function BuildDU(frame)
+-- opt (optional) lets other windows reuse the same scene: layout = the table with W, H, panel, rows (FC.DU by default),
+-- title = the neon sign picture ("du_title"), partial = where the half built window is kept for clean up.
+local function BuildDU(frame, opt)
   D = Suite.FCData
-  for _, k in ipairs({ "du_bg_top", "du_bg_bot", "du_glass", "du_title" }) do
+  opt = opt or {}
+  local titleKey, partialKey = opt.title or "du_title", opt.partial or "partialDU"
+  for _, k in ipairs({ "du_bg_top", "du_bg_bot", "du_glass", titleKey }) do
     if not D[k] then error("picture " .. k .. " is missing (is the Media folder up to date?)") end
   end
-  local M = FC.DU
+  local M = opt.layout or FC.DU
   local base = frame:GetFrameLevel()
   local ui = { W = M.W, H = M.H, level = base + 8, base = base, made = {} }
-  FC.partialDU = ui
+  FC[partialKey] = ui
   frame:SetSize(M.W, M.H)
   pcall(frame.SetBackdrop, frame, nil)
   if frame.bg then frame.bg:Hide() end
@@ -432,14 +436,16 @@ local function BuildDU(frame)
     { 236, 612, 20, 1.0, 0.75, 0.47, 0.55, 5, 2 },
     { 626, 604, 24, 1.0, 0.43, 0.75, 0.50, 7, 0.5 },
   })
-  local title = A("du_title", "ADD")
+  local title = A(titleKey, "ADD")
 
   -- the glass table under the list, with a second hairline below the column titles
   local glass = CreateFrame("Frame", nil, stage)
   glass:SetAllPoints(stage); glass:SetFrameLevel(base + 5)
   local pf = Panel(glass, stage, base, "du_glass", PINK, CYAN)
   ui.panel = pf
-  GLine(pf, pf, 12, M.line - M.panel.y, M.panel.w - 24, { { 0, PINK, 0 }, { 0.06, PINK, 0.5 }, { 0.94, CYAN, 0.5 }, { 1, CYAN, 0 } }, "ARTWORK", 3)
+  if M.line then
+    GLine(pf, pf, 12, M.line - M.panel.y, M.panel.w - 24, { { 0, PINK, 0 }, { 0.06, PINK, 0.5 }, { 0.94, CYAN, 0.5 }, { 1, CYAN, 0 } }, "ARTWORK", 3)
+  end
 
   local chrome = Chrome(frame, base, M.W)
   ui.made[#ui.made + 1] = chrome
@@ -518,6 +524,27 @@ function FC.BuildDU(frame)
   if FC.partialDU then for _, f in ipairs(FC.partialDU.made) do pcall(f.Hide, f) end end
   FC.partialDU = nil
   return nil, FC.duError
+end
+
+---------------------------------------------------------------- Mage Library window (860 x 650)
+-- The Dungeon Upgrades scene and glass table with its own neon sign. MageLibrary.lua puts the bookcase on the left of the
+-- table and the progress, rewards and the list of missing books on the right. The list sits at rows (its scroll indicator
+-- is drawn at the right end, like in the Dungeon Upgrades window).
+FC.ML = {
+  W = 860, H = 650,
+  panel = { x = 16, y = 66, w = 828, h = 448 },
+  rows = { x = 436, y = 312, w = 388, h = 20, count = 9 },
+}
+
+-- Same contract as FC.BuildDU.
+function FC.BuildML(frame)
+  FC.partialML = nil
+  local ok, res = pcall(BuildDU, frame, { layout = FC.ML, title = "ml_title", partial = "partialML" })
+  if ok then FC.mlUI = res; return res end
+  FC.mlError = tostring(res)
+  if FC.partialML then for _, f in ipairs(FC.partialML.made) do pcall(f.Hide, f) end end
+  FC.partialML = nil
+  return nil, FC.mlError
 end
 
 ---------------------------------------------------------------- Intellect window (300 x 210)

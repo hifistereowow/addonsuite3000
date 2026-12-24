@@ -21,6 +21,17 @@ Not part of the game addon (the CurseForge package ignores this folder).
   monster turns the camera, a click does not, the release hands the camera back, the game's own camera turn is left alone,
   the on/off switch, `/mw camera`, `/mw debug`, combat, leaving the world, a game that refuses mouse look, and no stray globals). It plays a
   made-up right mouse button, cursor and mouse look; `WAND_LUA` points the run at a changed copy of `MageWand.lua`.
+* `ml_sim.py`, `ml_preview.py [out folder]`: build the Mage Library window in the simulation with made-up quests, bags and map positions (13 books
+  handed in, one in the bags) and draw it in all three window styles. `ml_sim.py` is the shared part: a game clock and timers a test
+  can run, completed quests with titles the game answers late, bags and a bank bag, world positions for every map of the data, a map pin,
+  TomTom and a tooltip that remembers what it was given.
+* `tests_library.py`: Mage Library: the data (40 books, quest levels, zones, coordinates, rewards, librarians), how titles are matched, finding the
+  hand-ins by quest title (login scan, answers that come late or never, the old quest numbers, `/mlib rescan`, a turn-in while playing), the
+  reward quests as proof of a minimum, books in bags and bank (by item ID, by name, learned IDs, hidden values, announcements), which book is next
+  (distance, other continent, enemy territory, level), the pointer (map pin, TomTom, no pin possible, both librarians, the second place of Rumi), every
+  `/mlib` command, and the window in all three styles (shelves, counts, rewards, filters, sort, scrolling, clicks, tooltips, opacity, Escape, the
+  game's own lists left alone), the fallbacks, running without the suite, the suite page and its options, the key binding, and that the files hold
+  no private data.
 * `tests_escape.py`: Escape handling, the reload window and `/suite taint`. The suite window (all three styles), Dungeon Upgrades and
   Mage Scrolls must leave the game's own lists alone (`UISpecialFrames` stays empty, `StaticPopupDialogs` is never created, no new
   global outside the suite's names); Escape closes each window and every other key goes on to the game; Mage Scrolls is left alone

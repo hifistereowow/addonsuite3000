@@ -325,6 +325,12 @@ end
 C_Timer = { After = function(_, fn) fn() end }
 C_AddOns = { GetAddOnMetadata = function(n, k) if k == "X-Bundle-Version" then return BUNDLE or "9.9.9" end return "1.0" end }
 function UnitClass() return "Mage", "MAGE" end
+function UnitName() return "Tester" end
+function GetRealmName() return "Testrealm" end
+FACTION, PLAYER_LEVEL, SHIFT = "Alliance", 60, false           -- (a test changes these)
+function UnitFactionGroup() return FACTION end
+function UnitLevel() return PLAYER_LEVEL end
+function IsShiftKeyDown() return SHIFT == true end
 function GetCursorPosition() return 0, 0 end
 function GetTime() return 0 end
 function hooksecurefunc(o, k, fn)

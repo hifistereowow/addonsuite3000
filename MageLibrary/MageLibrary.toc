@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Mage Library
+## Notes: A bookcase for the 40 library books of WoW Forever: see which books you handed in, which are in your bags and which are still missing, how far you are from the next reward, and get a map pointer to the next book or to the librarian. Works on every class.
+## Version: 1.0
+## OptionalDeps: MageSuite, TomTom
+## SavedVariables: MageLibraryDB
+MageLibraryData.lua
+MageLibrary.lua

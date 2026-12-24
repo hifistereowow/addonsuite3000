@@ -286,6 +286,14 @@ rt[..., 3] = 1.0
 save_tga('fc_mi_title', np.clip(np.rint(rt * 255), 0, 255).astype(np.uint8))
 DATA['mi_title'] = ('fc_mi_title', (ML.W - mt.shape[1] / S) / 2, 0, mt.shape[1] / S, mt.shape[0] / S, {})
 
+# ------------------------------------------------------------------ Mage Library window (860 x 650, the Dungeon Upgrades scene and glass table, see art/ml_art.py)
+# only the neon sign is new; the bookcase and the book spines are textures of the MageLibrary addon (MageLibrary/Media)
+mlt = load(EXP + '/ml_title.png')
+rt = resize(mlt, 1024, 256)
+rt[..., 3] = 1.0
+save_tga('fc_ml_title', np.clip(np.rint(rt * 255), 0, 255).astype(np.uint8))
+DATA['ml_title'] = ('fc_ml_title', (L.W - mlt.shape[1] / S) / 2, 0, mlt.shape[1] / S, mlt.shape[0] / S, {})
+
 # ------------------------------------------------------------------ UI primitives (64x64 unless noted)
 SS = 8
 
