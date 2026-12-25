@@ -72,6 +72,12 @@ Not part of the game addon (the CurseForge package ignores this folder).
   switch, a failing callback), a switch pressed in combat, and for Mana Gems, Mage Scrolls, Sheep Focus, Mage Library, Dungeon Upgrades, Mage Trade,
   Mage Reagents and Mage Portals what OFF really does (nothing on screen, nothing bought, no events watched, nothing left waiting, saved across a
   login) and that ON brings it back. The switches of Mage Wand and Intellect Buffs are checked in `tests_wand.py` and `tests_mi.py`.
+* `gems_sim.py`, `tests_gems.py`, `gems_preview.py [out.png]`: a make-believe game for Mana Gems where the player's mana is hidden like on WoW Forever
+  (a comparison or a sum on it is an error; it only goes into widgets), curves that the "game" evaluates at the real mana, the game's answer about a spell
+  (plain, hidden, missing or blocked), texts and transparencies that take hidden values, and a note of every protected call on the button during combat.
+  `tests_gems.py` runs the real addon in it: the gem at every mana from 0 to 4000 (boundaries included), the lines, colours and numbers, no answer from the game,
+  no curve calculation, both call forms, combat, a click, the switch, bags, a level-up, the tooltip, `/mg debug` and 600 random steps. `gems_preview.py`
+  draws the button at different amounts of mana.
 * `mc_sim.py`: a make-believe game world for Camera Distance: a virtual clock with ordered timers, the camera settings (with limits, refusals and a
   game that changes them), a camera that moves toward its target at the zoom speed and counts a zoom call from where it is heading, the mouse wheel,
   the AFK turn, the situation flags (combat, mount, swimming, indoors, rested, taxi, vehicle, casting, NPC windows, instance types) and the

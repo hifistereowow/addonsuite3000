@@ -196,6 +196,11 @@ function Frame:SetText(s) ensureFS(self):SetText(s) end
 function Frame:GetText() return self._fs and self._fs:GetText() end
 function Frame:GetFontString() return self._fs end
 function Frame:SetFontString(fs) self._fs = fs end
+-- status bars: the value they were given (a test reads it back)
+function Frame:SetMinMaxValues(a, b) self._min, self._max = a, b end
+function Frame:GetMinMaxValues() return self._min or 0, self._max or 1 end
+function Frame:SetValue(v) self._value = v end
+function Frame:GetValue() return self._value or 0 end
 function Frame:GetTextWidth() return self._fs and self._fs:GetStringWidth() or 0 end
 function Frame:SetNormalFontObject(o)
   local fs = ensureFS(self)
@@ -270,6 +275,7 @@ function Texture:GetObjectType() return "Texture" end
 -------------------------------------------------------------- font strings
 function FontString:SetText(s) self._text = s == nil and "" or tostring(s) end
 function FontString:GetText() return self._text end
+function FontString:SetFormattedText(fmt, ...) self._text = string.format(fmt, ...) end
 function FontString:SetFont(path, size, flags) self._font = path; self._size = size; self._flags = flags or ""; return true end
 function FontString:GetFont() return self._font or "Fonts\\FRIZQT__.TTF", self._size, self._flags or "" end
 function FontString:SetFontObject(o)

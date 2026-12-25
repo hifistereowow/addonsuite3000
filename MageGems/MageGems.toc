@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Mage Gems
 ## Notes: One button that conjures every missing mana gem, shows whether your mana is enough, and hides when all gems are in your bags.
-## Version: 1.8
+## Version: 1.9
 ## OptionalDeps: MageSuite
 ## SavedVariables: MageGemsDB
 MageGems.lua
