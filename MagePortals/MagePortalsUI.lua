@@ -1024,16 +1024,22 @@ local function RegisterWithSuite()
     version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MagePortals", "Version") or nil end)(),
     notes = "Watches the chat for people who ask for a portal and lists them. Left-click a request and the player gets your price as a whisper (and a group invite: on WoW Forever only your group can use your portal). The trade window and your cast tell you when it is paid and done.",
     open = function() M.ToggleWindow() end,
+    switch = {
+      label = "Watching the chat for requests",
+      help = "Off: no requests are collected. The window, your prices and the queue stay as they are. Your settings are kept.",
+      get = function() return (C and C.watch) and true or false end,
+      set = function(v) M.SetWatch(v) end,
+      why = "Not watching the chat for requests. Press ON on its page or type /mport on.",
+    },
     active = function()
       if not M.IsMage() then return false, "Mage Portals is for mages: it does nothing on this character." end
-      return (C and C.watch) and true or false, "Not watching the chat for requests. Tick \"Watch the chat for portal requests\" on its page or type /mport on."
+      return true
     end,
     commands = { "/mport  - the list of requests", "/mport queue  - the small queue", "/mport on | off  - watch the chat", "/mport price [CITY] 5g  - your price",
                  "/mport msg TEXT  - the whisper ({name} {dest} {price} {city})", "/mport invite quote | pay | never", "/mport next  - whisper the price to the first request",
                  "/mport list | quote NAME | ignore NAME | stats | clear", "/mport test LINE  - what the addon makes of a chat line", "/mport mock  - three sample requests", "/mport debug" },
     options = {
       { type = "header", label = "Listening" },
-      { type = "toggle", label = "Watch the chat for portal requests", get = function() return C.watch end, set = function(v) M.SetWatch(v) end },
       { type = "chips", perRow = 8, items = {
         Chan("general", "General", "General: the people in your zone, so a request there is from somebody close by."), Chan("trade", "Trade"), Chan("services", "Services"),
         Chan("lfg", "LFG", "Looking For Group"), Chan("say", "Say"), Chan("yell", "Yell"), Chan("whisper", "Whisper", "Whispers to you that ask for a portal (and answers to your prices)"),

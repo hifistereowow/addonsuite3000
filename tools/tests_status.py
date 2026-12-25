@@ -148,29 +148,12 @@ check('no window yet: RefreshStatus and IsActive work', sim.run("MageSuite.Refre
 src = open(ROOT + '/MageSuite/MageSuite.lua', encoding='utf-8').read()
 check('the Register notes at the top of MageSuite.lua mention active and RefreshStatus', 'active  = function() return true end' in src and 'MageSuite.RefreshStatus()' in src)
 
-# ---------------------------------------------------------------- the real addons that have a switch
-# (their own test files check the switch itself; here: each one registers an active() that follows it)
-for name, folder in (('MageWand', 'MageWand'), ('MageIntel', 'MageIntel'), ('MageTrade', 'MageTrade'), ('MageReagents', 'MageReagents'), ('MagePortals', 'MagePortals')):
-    text = open(ROOT + '/%s/%s.lua' % (folder, name if name != 'MagePortals' else 'MagePortalsUI'), encoding='utf-8').read()
-    check('%s registers an active() with a reason for the tooltip' % name, 'active = function()' in text and ('on its page' in text or 'switched off' in text.lower() or 'Not watching' in text))
-
-# MageTrade has no test file of its own: load it with the hub
-sim = Sim(bundle='2.9.1')
-sim.run("MageSuiteDB = { style = 'miami' }")
-for f in ['Theme', 'ThemeFCData', 'ThemeFC', 'ChangelogData', 'MageSuite']:
-    sim.load(ROOT + '/MageSuite/%s.lua' % f)
-sim.run('''
-function UnitClass() return "Mage", "MAGE" end
-function InCombatLockdown() return false end
-MageTradeDB = {}
-''')
-try:
-    sim.load(ROOT + '/MageTrade/MageTrade.lua')
-    sim.run("MageTrade_RegisterSuite()")
-    r = sim.run("local def = MageSuite.registry.MageTrade; local on1 = MageSuite.IsActive('MageTrade'); MageTradeDB.enabled = false; local on2, why = MageSuite.IsActive('MageTrade'); MageTradeDB.enabled = true; local on3 = MageSuite.IsActive('MageTrade'); return { on1, on2, why, on3 }")
-    check('MageTrade: on by default, grey when "Show the buttons" is off, green again', r[1] is True and r[2] is False and r[4] is True and 'Show the buttons while trading' in r[3], dict(r))
-except Exception as e:                                                                          # pragma: no cover
-    check('MageTrade loads in the simulation', False, repr(e)[:200])
+# ---------------------------------------------------------------- the real addons: each one registers a switch that the dot follows
+# (tests_switch.py plays every switch; here: they all hand the suite a get/set pair)
+for name, folder in (('MageWand', 'MageWand'), ('MageIntel', 'MageIntel'), ('MageTrade', 'MageTrade'), ('MageReagents', 'MageReagents'), ('MagePortals', 'MagePortalsUI'),
+                     ('MageGems', 'MageGems'), ('MageScrolls', 'MageScrolls'), ('MageSheepFocus', 'MageSheepFocus'), ('MageLibrary', 'MageLibrary'), ('DungeonUpgrades', 'DungeonUpgrades')):
+    text = open(ROOT + '/%s/%s.lua' % (name, folder), encoding='utf-8').read()
+    check('%s registers a switch (get and set)' % name, 'switch = {' in text and 'get =' in text and 'set =' in text)
 
 print('\n%d passed, %d failed' % (passed, failed))
 sys.exit(1 if failed else 0)

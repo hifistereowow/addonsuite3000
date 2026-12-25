@@ -82,7 +82,7 @@ local function MatchName(name)
 end
 
 ---------------------------------------------------------------- saved data
-local DEFAULTS = { pointer = "auto", announce = true, alpha = 1, filter = "missing", sort = "zone" }
+local DEFAULTS = { enabled = true, pointer = "auto", announce = true, alpha = 1, filter = "missing", sort = "zone" }
 local db, cfg, st
 local inBags = {}                     -- key -> number of copies in your bags (and bank while it is open), not saved
 local initialScan = false            -- set once the first bag scan is done (what you already carry is not announced)
@@ -175,6 +175,7 @@ local function Resolve(id, title)
 end
 
 local function Pump()
+  if cfg and cfg.enabled == false then scan.queue, scan.pending, scan.running = {}, {}, false return end     -- switched off while it was looking
   local n = 0
   local now = GetTime()
   while #scan.queue > 0 and n < 10 do
@@ -989,6 +990,7 @@ end
 
 local function Toggle()
   if not st then return end
+  if cfg.enabled == false then say("switched off. /mlib on switches it on again.") return end
   if not ui then
     local ok, res = pcall(BuildUI)
     if not ok then say("the window could not be built: " .. tostring(res)); return end
@@ -999,15 +1001,34 @@ end
 function MageLibrary_Toggle() Toggle() end
 
 ---------------------------------------------------------------- Addon Suite 3000 integration
+-- the ON/OFF switch (the page button, /mlib on|off): off = the bookcase stays closed, quests and bags are not looked at, nothing is announced
+local function SetEnabled(on)
+  if not cfg then return end
+  on = on and true or false
+  cfg.enabled = on
+  if not on then
+    scan.queue, scan.pending, scan.running = {}, {}, false
+    if ui and ui:IsShown() then ui:Hide() end
+  elseif st then
+    initialScan = false                 -- what came into your bags while it was off is not announced
+    ScanBags(); ScanQuests(false)
+  end
+end
+
 local function RegisterWithSuite()
   if not MageSuite or not MageSuite.Register then return false end
   MageSuite.Register("MageLibrary", {
     title = "Mage Library", shortTitle = "Mage Library",
+    switch = {
+      label = "Bookcase tracking",
+      help = "Off: your quests and bags are not looked at, nothing is announced and the bookcase stays closed. What it already knows is kept.",
+      get = function() return not cfg or cfg.enabled ~= false end, set = SetEnabled,
+    },
     icon = "Interface\\Icons\\INV_Misc_Book_09",
     version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageLibrary", "Version") or nil end)(),
     notes = "A bookcase for the 40 library books of WoW Forever. See which books you handed in, which wait in your bags and which are missing, how far you are from the next reward, and get a map pointer to the next book or to the librarian. Works on every class.",
     open = function() Toggle() end,
-    commands = { "/mlib  - open the bookcase", "/mlib next  - point me to the nearest missing book", "/mlib librarian  - point me to the librarian",
+    commands = { "/mlib  - open the bookcase", "/mlib on | off", "/mlib next  - point me to the nearest missing book", "/mlib librarian  - point me to the librarian",
                  "/mlib list  - the missing books in chat", "/mlib mark NAME  or  /mlib unmark NAME  - set a book by hand",
                  "/mlib rescan  - look at all your quests again", "/mlib debug  - what was found, and how" },
     options = {
@@ -1040,16 +1061,16 @@ local bagQueued = false
 local function BagsLater()
   if bagQueued then return end
   bagQueued = true
-  C_Timer.After(0.4, function() bagQueued = false; if st then ScanBags() end end)
+  C_Timer.After(0.4, function() bagQueued = false; if st and cfg.enabled ~= false then ScanBags() end end)
 end
 ev:SetScript("OnEvent", function(_, e, a, b)
   if e == "PLAYER_LOGIN" then
     InitDB()
     RegisterWithSuite()
-    C_Timer.After(3, function() ScanBags(); ScanQuests(false) end)
+    C_Timer.After(3, function() if cfg.enabled ~= false then ScanBags(); ScanQuests(false) end end)
     return
   end
-  if not st then return end
+  if not st or cfg.enabled == false then return end
   if e == "BAG_UPDATE_DELAYED" or e == "BANKFRAME_OPENED" then BagsLater()
   elseif e == "QUEST_TURNED_IN" then
     local id = a
@@ -1097,7 +1118,11 @@ SlashCmdList["MAGELIBRARY"] = function(msg)
   if not st then say("not ready yet: try again after the game has loaded."); return end
   local cmd, rest = (msg or ""):match("^(%S*)%s*(.-)%s*$")
   cmd = (cmd or ""):lower()
-  if cmd == "" then
+  if cmd == "on" or cmd == "off" then
+    SetEnabled(cmd == "on"); say(cmd == "on" and "on." or "off.")
+  elseif cfg.enabled == false then
+    say("switched off. /mlib on switches it on again.")
+  elseif cmd == "" then
     Toggle()
   elseif cmd == "next" then
     local b = NextBook()
@@ -1147,6 +1172,7 @@ SlashCmdList["MAGELIBRARY"] = function(msg)
     say("/mlib librarian  - point me to the librarian       /mlib list  - the missing books in chat")
     say("/mlib mark NAME | unmark NAME  - set a book by hand (part of the name is enough)")
     say("/mlib rescan  - look at all your quests again       /mlib debug  - what was found, and how")
+    say("/mlib on | off  - switch it on or off (now " .. (cfg.enabled == false and "off" or "on") .. ")")
   end
 end
 

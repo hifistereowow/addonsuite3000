@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Mage Reagents
 ## Notes: Buys your class reagents for you: tick the reagents you want in a list made for your class, say how many you want to carry at most, and they are topped up whenever you open a vendor that sells them. Works on every class.
-## Version: 1.0.1
+## Version: 1.0.2
 ## OptionalDeps: MageSuite
 ## SavedVariables: MageReagentsDB
 MageReagentsData.lua

@@ -215,15 +215,22 @@ ok &= check('"Reset position" in the options clears the saved position', reset i
 p = sim.run("return { MageIntelFrame:GetPoint() }")
 ok &= check('... and puts the window back (centre, 140 up)', list(p.values())[0] == 'CENTER' and list(p.values())[4] == 140, list(p.values()))
 
-# the status dot of the suite list: green while tracking is on, grey when "Enabled" is unticked
+# the ON/OFF switch of the page and the status dot of the suite list: green while tracking is on, grey when it is switched off
 sim = new()
 r = sim.run("local on, why = MageSuite.IsActive('MageIntel'); return { on, why }")
 ok &= check('suite dot: tracking on = green', r[1] is True, dict(r))
-sim.run("for _, o in ipairs(MageSuite.registry.MageIntel.options) do if o.label == 'Enabled' then o.set(false) end end")
+ok &= check('the page has no "Enabled" box any more (the ON/OFF button replaces it)',
+            sim.run("for _, o in ipairs(MageSuite.registry.MageIntel.options) do if o.label == 'Enabled' then return false end end return true") is True)
+sim.run("MageSuite.registry.MageIntel.switch.set(false)")
 r = sim.run("local on, why = MageSuite.IsActive('MageIntel'); return { on, why }")
-ok &= check('suite dot: "Enabled" unticked = grey, with the reason', r[1] is False and 'switched off' in r[2] and 'Enabled' in r[2], dict(r))
-sim.run("for _, o in ipairs(MageSuite.registry.MageIntel.options) do if o.label == 'Enabled' then o.set(true) end end")
-ok &= check('suite dot: ticked again = green', sim.run("local on = MageSuite.IsActive('MageIntel'); return on") is True)
+ok &= check('suite dot: switched off = grey, with the reason', r[1] is False and 'switched off' in r[2] and 'Buff tracking' in r[2], dict(r))
+ok &= check('... the window is hidden', sim.run("return MageIntelFrame:IsShown()") is False)
+sim.run("MageSuite.registry.MageIntel.switch.set(true)")
+ok &= check('suite dot: switched on again = green', sim.run("local on = MageSuite.IsActive('MageIntel'); return on") is True)
+sim.run("SlashCmdList.MAGEINTEL('off')")
+ok &= check('/mi off switches it off', sim.run("local on = MageSuite.IsActive('MageIntel'); return on") is False)
+sim.run("SlashCmdList.MAGEINTEL('on')")
+ok &= check('/mi on switches it on', sim.run("local on = MageSuite.IsActive('MageIntel'); return on") is True)
 
 # ------------------------------------------------------------------------------------------------ 3. new warning once, then quiet
 print('== warning')

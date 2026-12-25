@@ -34,7 +34,7 @@ local function CloseOnEscape(list)
   if list:IsShown() then kb:Show() end
 end
 
-local DEFAULTS = { hideWhenNone = true, closeAfterUse = false, scale = 1, weaponFilter = true, bankOffer = true, restockTo = 5, hideUtility = true, minLevel = 0 }
+local DEFAULTS = { enabled = true, hideWhenNone = true, closeAfterUse = false, scale = 1, weaponFilter = true, bankOffer = true, restockTo = 5, hideUtility = true, minLevel = 0 }
 local function Opt(k) local v = MageScrollsDB and MageScrollsDB[k]; if v == nil then return DEFAULTS[k] end return v end
 
 local Later                                -- defined in the update loop below
@@ -710,6 +710,7 @@ local function BankOpened()
   end)
 end
 -- fallback: whatever bank frame this client uses, show the helper when it appears
+local BankClosed                               -- (defined just below: the hook that closes the helper needs to know it)
 local hooked = {}                              -- (our own list: no marker is written into the game's bank frames)
 local function HookBankFrames()
   for _, name in ipairs({ "BankFrame", "AccountBankPanel", "BankPanel" }) do
@@ -721,13 +722,21 @@ local function HookBankFrames()
     end
   end
 end
-local function BankClosed() bankOpen = false; if B.dlg then B.dlg:Hide() end end
+BankClosed = function() bankOpen = false; if B.dlg then B.dlg:Hide() end end
 
 ---------------------------------------------------------------- update loop
 local timerSet
+local applied                                    -- the switch as the screen shows it (the list holds secure buttons: it only changes out of combat)
 local function Update()
   if InCombatLockdown() then state.pending = true return end
   state.pending = false
+  applied = Opt("enabled") and true or false
+  if not applied then                              -- switched off: no button, no list, no bank helper, no looking at the bags
+    if bankOpen then BankClosed() end
+    if ui.btn then ui.btn:Hide() end
+    if ui.f then ui.f:Hide() end
+    return
+  end
   local unknown = Scan()
   Refresh()
   if unknown then C_Timer.After(1.5, function() if not InCombatLockdown() then Update() end end) end   -- item data still loading
@@ -750,6 +759,7 @@ local function IsBanker(t)
 end
 B.lastType = nil
 ev:SetScript("OnEvent", function(_, event, arg1, arg2)
+  if event ~= "PLAYER_LOGIN" and event ~= "PLAYER_REGEN_ENABLED" and not Opt("enabled") then return end      -- switched off: nothing to watch
   if event == "UI_ERROR_MESSAGE" then if running then B.lastErr = arg2 or arg1 end return end
   if event == "BANKFRAME_OPENED" then BankOpened(); return
   elseif event == "BANKFRAME_CLOSED" then BankClosed(); return
@@ -772,6 +782,14 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
 end)
 
 ---------------------------------------------------------------- options + slash
+-- the ON/OFF switch (the page button, /scrolls on|off): the button and the list hold secure buttons, so in combat the change waits
+local function SetEnabled(on)
+  on = on and true or false
+  MageScrollsDB.enabled = on
+  if InCombatLockdown() then say(on and "will switch on when combat ends." or "will switch off when combat ends.") end
+  Update()
+end
+
 function MageScrolls_RegisterSuite()
   local KIND_OPTS = {}
   for i, kd in ipairs(KINDS) do
@@ -780,9 +798,15 @@ function MageScrolls_RegisterSuite()
   end
   MageSuite.Register("MageScrolls", {
     title = "Mage Scrolls", shortTitle = "Mage Scrolls",
+    switch = {
+      label = "Scroll button and list",
+      help = "Off: the scroll button and its list are hidden, the bank helper stays quiet and your bags are not looked at. Your settings are kept.",
+      get = function() return Opt("enabled") and true or false, nil end, set = SetEnabled,
+      note = function() if applied ~= nil and applied ~= (Opt("enabled") and true or false) then return "applies when combat ends" end end,
+    },
     icon = "Interface\\Icons\\INV_Scroll_03", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageScrolls", "Version") or nil end)(),
     notes = "A scroll button lists every deciphered mage scroll in your bags (click to use) and every undeciphered one (click to decipher with Comprehend Scroll). Green number: ready to use. Orange number: to decipher.",
-    commands = { "/scrolls  (or /msc)  - open the list", "/scrolls scan  - rescan bags", "/scrolls debug  - show how each scroll was read", "Shift+drag the scroll button to move it" },
+    commands = { "/scrolls  (or /msc)  - open the list", "/scrolls on | off", "/scrolls scan  - rescan bags", "/scrolls debug  - show how each scroll was read", "Shift+drag the scroll button to move it" },
     options = {
       { type = "text", label = "Tip: right-click a scroll in the list to hide that scroll type." },
       { type = "header", label = "Button" },
@@ -819,6 +843,8 @@ SLASH_MAGESCROLLS1 = "/scrolls"
 SLASH_MAGESCROLLS2 = "/msc"
 SlashCmdList.MAGESCROLLS = function(msg)
   msg = (msg or ""):lower()
+  if msg == "on" or msg == "off" then SetEnabled(msg == "on"); say(msg == "on" and "on." or "off."); return end
+  if not Opt("enabled") then say("switched off. /scrolls on switches it on again."); return end
   if msg == "debug" then
     ReadWeapon()
     say("bags: " .. table.concat(BagList(), ",") .. "   bank: " .. table.concat(BankBagList(), ","))

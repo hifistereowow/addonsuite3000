@@ -3,6 +3,7 @@
 --  * Hides itself when every gem you can conjure is in your bags, and comes back when one is missing.
 --  * Left click (or the keybind) casts. Shift+drag moves it.
 -- Secure buttons can't be changed in combat, so everything that touches the button waits until combat ends.
+-- The ON/OFF button on the addon's page (and /mg on|off): off = the button is hidden, its key does nothing and the bags are not scanned.
 
 local _, class = UnitClass("player")
 if class ~= "MAGE" then return end
@@ -10,6 +11,7 @@ if class ~= "MAGE" then return end
 local PREFIX = "|cff69ccf0MageGems|r: "
 local function say(m) print(PREFIX .. tostring(m)) end
 local function Opt(k, d) local v = MageGemsDB and MageGemsDB[k]; if v == nil then return d end return v end
+local function Enabled() return Opt("enabled", true) and true or false end
 
 -- best gem first. IDs are a fallback: the spell is looked up by name first.
 local GEMS = {
@@ -264,10 +266,18 @@ local function UpdateText(force)
   btn.FitBg()
 end
 
+local applied                                    -- the switch as the button shows it (the button can only change out of combat)
 local function Apply()
   Style()
   if InCombatLockdown() then state.pending = true return end
   state.pending = false
+  applied = Enabled()
+  if not applied then                              -- switched off: nothing on screen, the key has nothing to press
+    state.missing, state.total = {}, 0
+    btn.pulse:Stop(); btn:SetAttribute("type", nil); btn:Hide()
+    return
+  end
+  btn:SetAttribute("type", "spell")
   state.missing, state.total = Scan()
   if #state.missing == 0 then
     btn.pulse:Stop()
@@ -297,6 +307,10 @@ btn:SetScript("OnEnter", function(self)
   GameTooltip:Show()
 end)
 btn:SetScript("OnLeave", GameTooltip_Hide)
+local saidOff = 0
+btn:HookScript("PostClick", function()                      -- (a key press arrives as a click down and a click up)
+  if not Enabled() and GetTime() - saidOff > 1 then saidOff = GetTime(); say("switched off. /mg on switches it on again.") end
+end)
 
 ---------------------------------------------------------------- events
 local ev = CreateFrame("Frame")
@@ -308,7 +322,7 @@ ev:RegisterUnitEvent("UNIT_MAXPOWER", "player")
 
 local queued = false
 local function Later(delay)
-  if queued then return end
+  if queued or not Enabled() then return end
   queued = true
   C_Timer.After(delay or 0.3, function() queued = false; Apply() end)
 end
@@ -319,7 +333,9 @@ ev:SetScript("OnEvent", function(_, event, unit, powerType)
     if p then btn:ClearAllPoints(); btn:SetPoint(p[1], UIParent, p[2], p[3], p[4]) end
     btn:SetScale(Opt("scale", 1))
     if MageSuite then MageGems_RegisterSuite() end
-    Later(1.5)
+    if Enabled() then Later(1.5) else Apply() end
+  elseif not Enabled() then
+    if event == "PLAYER_REGEN_ENABLED" and applied ~= false then Apply() end         -- a switch pressed in combat takes effect now
   elseif event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" then
     if powerType == "MANA" and btn:IsShown() then UpdateBar(); UpdateText() end
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -332,12 +348,26 @@ ev:SetScript("OnEvent", function(_, event, unit, powerType)
 end)
 
 ---------------------------------------------------------------- Addon Suite 3000 + slash
+-- the ON/OFF switch (the page button, /mg on|off). The button is a secure one: in combat the change waits for the end of combat.
+local function SetEnabled(on)
+  on = on and true or false
+  MageGemsDB.enabled = on
+  if InCombatLockdown() then say(on and "will switch on when combat ends." or "will switch off when combat ends.") end
+  Apply()
+end
+
 function MageGems_RegisterSuite()
   MageSuite.Register("MageGems", {
     title = "Mana Gems", shortTitle = "Mana Gems",
+    switch = {
+      label = "Mana gem button",
+      help = "Off: the button is hidden, its key does nothing and your bags are not looked at. Your settings are kept.",
+      get = Enabled, set = SetEnabled,
+      note = function() if applied ~= nil and applied ~= Enabled() then return "applies when combat ends" end end,
+    },
     icon = "Interface\\Icons\\INV_Misc_Gem_Variety_02", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageGems", "Version") or nil end)(),
     notes = "One button conjures every mana gem you are missing. It shows how many are missing and whether your mana is enough for all of them, and hides when every gem is in your bags.",
-    commands = { "/mg  - status and help", "/mg debug  - gem diagnostics", "/mg scale 1.2", "/mg reset  - reset position", "Shift+drag the button to move it" },
+    commands = { "/mg  - status and help", "/mg on | off", "/mg debug  - gem diagnostics", "/mg scale 1.2", "/mg reset  - reset position", "Shift+drag the button to move it" },
     options = {
       { type = "header", label = "Button" },
       { type = "toggle", label = "Show mana needed", get = function() return Opt("showMana", true) end,
@@ -359,7 +389,10 @@ SLASH_MAGEGEMS1 = "/mg"
 SlashCmdList["MAGEGEMS"] = function(msg)
   msg = (msg or ""):lower()
   local cmd, a = msg:match("^(%S*)%s*(%S*)")
-  if cmd == "scale" and tonumber(a) then
+  if cmd == "on" or cmd == "off" then
+    SetEnabled(cmd == "on")
+    say(cmd == "on" and "on." or "off.")
+  elseif cmd == "scale" and tonumber(a) then
     MageGemsDB.scale = math.max(0.5, math.min(2.5, tonumber(a)))
     if not InCombatLockdown() then btn:SetScale(MageGemsDB.scale) end
     say("scale " .. MageGemsDB.scale)
@@ -382,10 +415,11 @@ SlashCmdList["MAGEGEMS"] = function(msg)
     end
   else
     Apply()
+    if not Enabled() then say("switched off. /mg on switches it on again.") return end
     local miss = {}
     for _, m in ipairs(state.missing) do miss[#miss + 1] = m.g.gem end
     say(#miss == 0 and "all gems you can conjure are in your bags." or ("missing: " .. table.concat(miss, ", ")))
-    say("/mg scale 1.2  |  /mg reset  |  Shift+drag the button to move it")
+    say("/mg scale 1.2  |  /mg reset  |  /mg on | off  |  Shift+drag the button to move it")
   end
 end
 

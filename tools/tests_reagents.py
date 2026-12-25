@@ -619,8 +619,9 @@ sim.run("MageSuite.registry.MageReagents.open()")
 check('suite: its page opens the list', sim.run("return MageReagentsFrame:IsShown()") is True)
 r = sim.run('''
 local o = MageSuite.registry.MageReagents.options
-local want = { ["Buy the ticked reagents when I open a vendor"] = false, ["Holding Shift while I open a vendor skips buying"] = false, ["Tell me in chat what was bought"] = false }
+local want = { ["Holding Shift while I open a vendor skips buying"] = false, ["Tell me in chat what was bought"] = false }
 for _, x in ipairs(o) do if x.type == "toggle" and want[x.label] ~= nil then x.set(false); want[x.label] = x.get() end end
+MageSuite.registry.MageReagents.switch.set(false)                      -- (the ON/OFF button of the page: automatic buying)
 local c = MageReagents.Config()
 local steps = {}
 for _, x in ipairs(o) do
@@ -628,9 +629,11 @@ for _, x in ipairs(o) do
 end
 return { toggles = tostring(c.auto) .. "/" .. tostring(c.shiftSkips) .. "/" .. tostring(c.announce), steps = table.concat(steps, ","), free = c.freeSlots, spend = c.spend, reserve = c.reserve, alpha = c.alpha }
 ''')
-check('suite: the toggles read and write the settings', r['toggles'] == 'false/false/false', dict(r))
+check('suite: the toggles read and write the settings (and the ON/OFF button is the automatic buying)', r['toggles'] == 'false/false/false', dict(r))
+check('suite: the page has no separate "Buy the ticked reagents" toggle any more',
+      sim.run("for _, x in ipairs(MageSuite.registry.MageReagents.options) do if x.label == 'Buy the ticked reagents when I open a vendor' then return false end end return true") is True)
 dot = sim.run("local on, why = MageSuite.IsActive('MageReagents'); return { on, why }")
-check('suite dot: automatic buying off = grey, with the reason', dot[1] is False and 'Automatic buying is switched off' in dot[2] and '/mreg on' in dot[2], dict(dot))
+check('suite dot: automatic buying off = grey, with the reason', dot[1] is False and 'Automatic buying at vendors is switched off' in dot[2], dict(dot))
 sim.run("SlashCmdList['MAGEREAGENTS']('on')")
 check('suite dot: /mreg on = green', sim.run("local on = MageSuite.IsActive('MageReagents'); return on") is True)
 sim.run("SlashCmdList['MAGEREAGENTS']('off')")

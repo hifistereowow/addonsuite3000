@@ -760,6 +760,9 @@ local KINDS = {
   pill      = { fill = { 0.086, 0.024, 0.204, 0.72 }, ring = { PINK[1], PINK[2], PINK[3], 0.6 }, glow = { PINK[1], PINK[2], PINK[3], 0.35 }, text = CYAN, press = { 0.25, 0.06, 0.40, 0.9 } },
   foot      = { fill = { 0.055, 0.016, 0.14, 0.72 }, ring = { CYAN[1], CYAN[2], CYAN[3], 0.4 }, text = CYAN, press = { 0.10, 0.10, 0.25, 0.9 } },
   footp     = { fill = { 0.055, 0.016, 0.14, 0.72 }, ring = { PINK[1], PINK[2], PINK[3], 0.6 }, text = TXT, press = { 0.25, 0.06, 0.40, 0.9 } },
+  -- the ON / OFF button at the top of an addon page: green with a glow while the addon is on, a quiet grey outline when it is off
+  on        = { fill = { 0.11, 0.50, 0.31, 1 }, ring = { 0.62, 1, 0.80, 1 }, glow = { 0.37, 0.88, 0.54, 0.55 }, text = { 1, 1, 1 }, press = { 0.07, 0.38, 0.22, 1 } },
+  off       = { fill = { 0.055, 0.016, 0.14, 0.55 }, ring = { 0.46, 0.46, 0.52, 0.9 }, text = { 0.66, 0.66, 0.72 }, press = { 0.10, 0.08, 0.20, 0.8 } },
 }
 
 local function HideTemplateArt(b)

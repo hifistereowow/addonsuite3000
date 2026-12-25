@@ -42,8 +42,25 @@ local function MakeButton(name, macro)
   b:SetAttribute("macrotext", macro)
   return b
 end
-MakeButton("MageSheepFocusButton", MAIN_MACRO)
-MakeButton("MageSheepResheepButton", RESHEEP_MACRO)
+local mainBtn = MakeButton("MageSheepFocusButton", MAIN_MACRO)
+local resheepBtn = MakeButton("MageSheepResheepButton", RESHEEP_MACRO)
+local function Enabled() return Opt("enabled", true) and true or false end
+
+-- The ON/OFF switch (the page button, /msf on|off). Off = no sheep timer, no alerts and the two keys do nothing. The keys are secure
+-- buttons: they only change out of combat, so a switch pressed in combat waits for the end of it.
+local keysDone
+local function ApplyKeys()
+  if InCombatLockdown() then return end
+  local on = Enabled()
+  for _, b in ipairs({ mainBtn, resheepBtn }) do b:SetAttribute("type", on and "macro" or nil) end
+  keysDone = on
+end
+local saidOff = 0
+for _, b in ipairs({ mainBtn, resheepBtn }) do
+  b:HookScript("PostClick", function()                       -- (a key press arrives as a click down and a click up)
+    if not Enabled() and GetTime() - saidOff > 1 then saidOff = GetTime(); print("|cff69ccf0MageSheepFocus|r: switched off. /msf on switches it on again.") end
+  end)
+end
 
 _G["BINDING_HEADER_MAGESHEEPFOCUS"] = "Mage Sheep Focus"
 _G["BINDING_NAME_CLICK MageSheepFocusButton:LeftButton"] = "Focus + Polymorph (return target)"
@@ -316,19 +333,31 @@ local function Begin(spellID)
   driver:SetScript("OnUpdate", function(_, dt) OnUpdate(bar, dt) end)
 end
 
+local function SetEnabled(on)
+  on = on and true or false
+  MageSheepFocusDB.enabled = on
+  if not on and S.active then Stop() end
+  if InCombatLockdown() then print(PREFIX .. (on and "the keys switch on when combat ends." or "the keys switch off when combat ends.")) end
+  ApplyKeys()
+end
+
 ---------------------------------------------------------------- events
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:RegisterEvent("PLAYER_FOCUS_CHANGED")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:SetScript("OnEvent", function(_, event, unit, arg2, arg3)
   if event == "PLAYER_LOGIN" then
     local p = MageSheepFocusDB.pos
     if p then bar:ClearAllPoints(); bar:SetPoint(p[1], UIParent, p[2], p[3], p[4]) end
+    ApplyKeys()
     RegisterWithSuite()
+  elseif event == "PLAYER_REGEN_ENABLED" then
+    if keysDone ~= Enabled() then ApplyKeys() end                -- a switch pressed in combat takes effect now
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-    if unit ~= "player" then return end
+    if unit ~= "player" or not Enabled() then return end
     local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(arg3)
     if IsSheepSpell(arg3, name) and UnitExists("focus") then Begin(arg3) end
   elseif event == "PLAYER_FOCUS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
@@ -343,9 +372,15 @@ RegisterWithSuite = function()
   MageSuiteBarUnlocked = false
   MageSuite.Register("MageSheepFocus", {
     title = "Sheep Focus", shortTitle = "Sheep Focus",
+    switch = {
+      label = "Sheep timer and keys",
+      help = "Off: no sheep icon and no alerts, and the two keys (and macros) do nothing. Your settings and key bindings are kept.",
+      get = Enabled, set = SetEnabled,
+      note = function() if keysDone ~= nil and keysDone ~= Enabled() then return "the keys change when combat ends" end end,
+    },
     icon = "Interface\\Icons\\Spell_Nature_Polymorph", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageSheepFocus", "Version") or nil end)(),
     notes = "One key focuses your target, Polymorphs it and returns you to your previous target. A second key re-sheeps the focus. An animated sheep icon with a countdown and alerts tell you when the sheep breaks.",
-    commands = { "/msf  - help", "/msf macro  - create the SheepFocus and SheepAgain macros", "/msf unlock | lock  - move the sheep icon", "/msf test  - fake timer" },
+    commands = { "/msf  - help", "/msf on | off", "/msf macro  - create the SheepFocus and SheepAgain macros", "/msf unlock | lock  - move the sheep icon", "/msf test  - fake timer" },
     options = {
       { type = "header", label = "Keys" },
       { type = "text", label = "Bind keys under Esc > Options > Keybindings > AddOns > Mage Sheep Focus, or create the two action bar macros below." },
@@ -381,7 +416,11 @@ SLASH_MAGESHEEPFOCUS1 = "/msf"
 SLASH_MAGESHEEPFOCUS2 = "/sheepfocus"
 SlashCmdList["MAGESHEEPFOCUS"] = function(msg)
   msg = (msg or ""):lower()
-  if msg == "macro" then
+  if msg == "on" or msg == "off" then
+    SetEnabled(msg == "on"); say(msg == "on" and "on." or "off.")
+  elseif msg == "test" and not Enabled() then
+    say("switched off. /msf on switches it on again.")
+  elseif msg == "macro" then
     MakeMacro("SheepFocus", "#showtooltip " .. SPELL .. "\n/click MageSheepFocusButton")
     MakeMacro("SheepAgain", "#showtooltip " .. SPELL .. "\n/click MageSheepResheepButton")
     say("macros 'SheepFocus' (focus+sheep+return) and 'SheepAgain' (resheep focus) are ready - drag them from /macro.")
@@ -394,6 +433,7 @@ SlashCmdList["MAGESHEEPFOCUS"] = function(msg)
     Begin(); S.fake = true; Reveal()     -- fake timer: no focus needed, only the countdown
   else
     say("/msf macro  - create the two macros")
+    say("/msf on | off  - switch the timer and the keys (now " .. (Enabled() and "on" or "off") .. ")")
     say("/msf unlock | lock  - move the sheep icon")
     say("/msf test  - start a fake timer")
     say("^ = sheep current target (new focus). Resheep key = resheep existing focus.")

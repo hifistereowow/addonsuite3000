@@ -358,9 +358,10 @@ end
 
 local Later
 local function Update()
-  if not Opt("enabled") then if ui.f then ui.f:Hide() end return end
-  if InCombatLockdown() then state.pending = true return end       -- other players' buffs are hidden in combat
+  if InCombatLockdown() then state.pending = true return end       -- other players' buffs are hidden in combat (and the cast button is a secure one)
   state.pending = false
+  state.applied = Opt("enabled") and true or false
+  if not state.applied then if ui.f then ui.f:Hide() end return end
   Scan()
   if state.unconfirmed then Later(CONFIRM + 0.3) end              -- look again once a "missing" has had time to be real
   ApplyButton()
@@ -400,6 +401,7 @@ for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WO
 end
 pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:SetScript("OnEvent", function(_, event, unit)
+  if event ~= "PLAYER_LOGIN" and event ~= "PLAYER_REGEN_ENABLED" and not Opt("enabled") then return end      -- switched off: nothing to watch
   if event == "PLAYER_LOGIN" then
     MageIntelDB = MageIntelDB or {}
     if MageSuite then MageIntel_RegisterSuite() end                 -- register first, so the page exists even if something below fails
@@ -429,8 +431,6 @@ end)
 function MageIntel_RegisterSuite()
   local opts = {
     { type = "header", label = "Tracking" },
-    { type = "toggle", label = "Enabled", get = function() return Opt("enabled") end,
-      set = function(v) MageIntelDB.enabled = v; Update() end },
     { type = "toggle", label = "Warning sound", get = function() return Opt("sound") end, set = function(v) MageIntelDB.sound = v end },
     { type = "toggle", label = "Hide window when everyone is buffed", get = function() return Opt("hideWhenOk") end,
       set = function(v) MageIntelDB.hideWhenOk = v; Update() end },
@@ -466,8 +466,14 @@ function MageIntel_RegisterSuite()
     title = "Intellect Buffs", shortTitle = "Intellect Buffs",
     icon = "Interface\\Icons\\Spell_Holy_MagicalSentry", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageIntel", "Version") or nil end)(),
     notes = "Watches Arcane Intellect and Arcane Brilliance on you and your group, skips classes that do not use mana, warns you when someone needs a rebuff and gives you one button to cast it.",
-    commands = { "/intel  (or /mi)  - status", "/mi check", "/mi list  - who is tracked", "/mi groups 1 2 3  - track only these raid groups", "/mi groups all  - track every group", "/mi debug  - why someone counts as missing", "Shift+drag the window to move it" },
-    active = function() return Opt("enabled") and true or false, "Buff tracking is switched off. Tick Enabled on its page." end,
+    commands = { "/intel  (or /mi)  - status", "/mi on | off", "/mi check", "/mi list  - who is tracked", "/mi groups 1 2 3  - track only these raid groups", "/mi groups all  - track every group", "/mi debug  - why someone counts as missing", "Shift+drag the window to move it" },
+    switch = {
+      label = "Buff tracking",
+      help = "Off: nobody is tracked, the window and the cast button stay hidden. Your settings are kept.",
+      get = function() return Opt("enabled") and true or false end,
+      set = function(v) MageIntelDB.enabled = v and true or false; Update() end,
+      note = function() if state.applied ~= nil and state.applied ~= (Opt("enabled") and true or false) then return "applies when combat ends" end end,
+    },
     options = opts,
   })
 end
@@ -477,7 +483,9 @@ SLASH_MAGEINTEL2 = "/intel"
 SLASH_MAGEINTEL3 = "/mageintel"
 SlashCmdList.MAGEINTEL = function(msg)
   msg = (msg or ""):lower()
-  if msg == "list" then
+  if msg == "on" or msg == "off" then
+    MageIntelDB.enabled = (msg == "on"); Update(); say(msg == "on" and "on." or "off.")
+  elseif msg == "list" then
     Scan()
     if #state.rows == 0 then say("nobody tracked") end
     for _, r in ipairs(state.rows) do

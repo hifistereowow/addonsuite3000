@@ -9,13 +9,24 @@
 --       icon    = "Interface\\Icons\\INV_Misc_Gear_01",
 --       version = "1.0",
 --       open    = function() ... end,                  -- optional: shows an "Open" button
---       active  = function() return true end,          -- optional: false (and a reason) = switched off: the dot in the list turns grey
+--       switch  = {                                    -- optional: the ON/OFF button at the top of the page (and the status dot in the list)
+--         label = "What the switch controls",          --   shown next to the button
+--         help  = "What OFF does. Your settings are kept.",   -- (a muted line under it)
+--         get = function() return true end,            --   is it on?
+--         set = function(on) ... end,                  --   switch it (an addon with secure buttons waits for the end of combat inside this function)
+--         note = function() return "waiting for combat to end" end,   -- optional: a short remark shown behind the label
+--         why = "text for the tooltip of the grey dot",  -- optional
+--         tip = "tooltip of the button",                 -- optional
+--       },
+--       active  = function() return true end,          -- optional, for anything else that can make an addon inactive (for example "mages only"):
+--                                                      --   false (and a reason) = the dot in the list turns grey. An addon with a switch needs none.
 --       commands = { "/my  - open", "/my help" },      -- optional: listed on the page
 --       options = {                                    -- optional (table or function returning one)
 --         { type = "header",  label = "General" },
 --         { type = "text",    label = "Some explanatory text" },
 --         { type = "toggle",  label = "Enable x", tip = "...", get = function() return ... end, set = function(v) ... end },
---         { type = "stepper", label = "Amount", min = 0, max = 10, step = 1, get = ..., set = ..., fmt = "%d" },
+--         { type = "stepper", label = "Amount", min = 0, max = 10, step = 1, get = ..., set = ..., fmt = "%d",
+--           show = function(v) if v == 0 then return "off" end end },   -- optional: text for a value (nil = use fmt)
 --         { type = "choice",  label = "Mode", values = { "a", "b" }, get = ..., set = ... },
 --         { type = "button",  label = "Do it", func = function() ... end, primary = true },   -- primary: filled pink button
 --         { type = "chips",   items = { { label = "Group 1", get = function() return true end, set = function(v) ... end }, ... }, perRow = 8 },
@@ -24,6 +35,7 @@
 --   end
 --
 --   MageSuite.IsActive(id)       -> on, why     (the same answer the dot shows)
+--   MageSuite.SetSwitch(id, on)  -> true/false  (what the ON/OFF button does; /suite on NAME and /suite off NAME use it)
 --   MageSuite.RefreshStatus()      repaints the dots at once (the open window also does it twice a second)
 
 MageSuite = MageSuite or {}
@@ -130,7 +142,8 @@ end
 -- Lists anything of ours that sits in a global or a table that the stock UI owns. The suite should list nothing: names that
 -- belong to the suite itself (frames, saved variables, slash commands, key binding texts) are left out.
 local OURS = { MageSuite = true, MageScrolls = true, MageGems = true, MageIntel = true, MageWand = true,
-               MageSheepFocus = true, MageTrade = true, DungeonUpgrades = true }
+               MageSheepFocus = true, MageTrade = true, DungeonUpgrades = true, MageLibrary = true, MageReagents = true,
+               MagePortals = true, MageCamera = true }
 local function OwnName(k) return k:find("^Mage") or k:find("^DungeonUpgrades") or k:find("^SLASH_") or k:find("^BINDING_") end
 function Suite.TaintReport()
   local say = function(m) print("|cff69ccf0Addon Suite 3000|r: " .. m) end
@@ -168,7 +181,8 @@ local function BuiltIn()
   return {
     id = SUITE_ID, title = "Suite settings", icon = "Interface\\Icons\\INV_Misc_Gear_01",
     notes = "Settings for this window. Every addon you add to the suite gets its own page in the list on the left.",
-    commands = { "/suite  (or /ms)  - open or close this window", "/suite taint  - check that the suite leaves the game's own tables alone" },
+    commands = { "/suite  (or /ms)  - open or close this window", "/suite status  - which addons are switched on",
+                 "/suite on NAME  or  /suite off NAME  - switch an addon from the chat", "/suite taint  - check that the suite leaves the game's own tables alone" },
     options = {
       { type = "toggle", label = "Show minimap button",
         get = function() return not db().minimap.hide end,
@@ -199,9 +213,11 @@ local LIST_W, PANE_X = 200, 235
 local frame, content, pane, listButtons = nil, nil, nil, {}
 local clog, clogBtn          -- changelog overlay and its header button
 local widgets = {}          -- active control widgets (for Update)
-local pool = { fs = {}, toggle = {}, stepper = {}, choice = {}, button = {}, hdr = {}, chip = {}, tag = {} }
-local used = { fs = 0, toggle = 0, stepper = 0, choice = 0, button = 0, hdr = 0, chip = 0, tag = 0 }
+local pageLive = {}         -- the parts of the open page that follow the addon's ON/OFF switch (the switch row, the Open button)
+local pool = { fs = {}, toggle = {}, stepper = {}, choice = {}, button = {}, hdr = {}, chip = {}, tag = {}, switch = {} }
+local used = { fs = 0, toggle = 0, stepper = 0, choice = 0, button = 0, hdr = 0, chip = 0, tag = 0, switch = 0 }
 local scrollY, contentH = 0, 0
+local DOT_ON, DOT_OFF = { 0.37, 0.88, 0.54 }, { 0.46, 0.46, 0.52 }      -- the status colours: green on, grey off (the dots in the list, the ON button)
 
 -- The addon list on the left scrolls by whole rows: rows outside the visible range are hidden, the rest are placed from the top.
 local listArea, listBar                  -- its mouse area (wheel, drag) and the scroll indicator
@@ -224,7 +240,7 @@ local function ReleaseAll()
     for _, w in ipairs(list) do w:Hide() end
     used[kind] = 0
   end
-  wipe(widgets)
+  wipe(widgets); wipe(pageLive)
 end
 
 local function Tip(w, text)
@@ -288,12 +304,64 @@ local function Layout(def)
     else n:SetTextColor(0.85, 0.85, 0.85) end
     place(n, n:GetStringHeight() + (fc and 14 or 10))
   end
+  -- the ON/OFF button of the addon (see "switch" at the top of this file)
+  local sw = def.switch
+  if type(sw) == "table" and type(sw.get) == "function" and type(sw.set) == "function" then
+    local row = Acquire("switch", function()
+      local r = CreateFrame("Frame", nil, content)
+      r:SetSize(TW, fc and 32 or 28)
+      r.btn = CreateFrame("Button", nil, r, "UIPanelButtonTemplate")
+      r.btn:SetSize(72, fc and 28 or 24); r.btn:SetPoint("LEFT", r, "LEFT", 0, 0)
+      r.txt = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+      r.txt:SetPoint("LEFT", r.btn, "RIGHT", 14, 0); r.txt:SetWidth(TW - 90); r.txt:SetJustifyH("LEFT"); r.txt:SetWordWrap(false)
+      if fc then FC.Font(r.txt, 13) end
+      return r
+    end)
+    row.Update = function()
+      local on = Suite.SwitchOn(def)
+      local b = row.btn
+      b:SetText(on and "ON" or "OFF")
+      StyleBtn(b, 72, on and "on" or "off")
+      if not fcui then
+        local fs = b:GetFontString()
+        if fs then if on then fs:SetTextColor(DOT_ON[1], DOT_ON[2], DOT_ON[3]) else fs:SetTextColor(0.62, 0.62, 0.68) end end
+      end
+      local ok, note = false, nil
+      if type(sw.note) == "function" then ok, note = pcall(sw.note) end
+      local label = sw.label or def.title
+      if fc then
+        if on then row.txt:SetTextColor(1, 1, 1) else row.txt:SetTextColor(FC.muted[1], FC.muted[2], FC.muted[3]) end
+      else
+        if on then row.txt:SetTextColor(1, 1, 1) else row.txt:SetTextColor(0.62, 0.62, 0.68) end
+      end
+      row.txt:SetText(label .. ((ok and note) and ("  |cffffb333(" .. tostring(note) .. ")|r") or ""))
+    end
+    row.btn:SetScript("OnClick", function()
+      Suite.SetSwitch(def.id, not Suite.SwitchOn(def))
+      RefreshWidgets()
+    end)
+    Tip(row.btn, sw.tip or "Switch this addon on or off. Your settings are kept.")
+    pageLive[#pageLive + 1] = row
+    row.Update()
+    place(row, fc and 36 or 32)
+    if sw.help then
+      local h = FS("GameFontHighlightSmall", TW); h:SetText(sw.help)
+      if fc then FC.Font(h, 11); h:SetTextColor(FC.muted[1], FC.muted[2], FC.muted[3]) else h:SetTextColor(0.7, 0.7, 0.7) end
+      place(h, h:GetStringHeight() + 10)
+    end
+  end
   if def.open then
     local b = Acquire("button", function()
       local bb = CreateFrame("Button", nil, content, "UIPanelButtonTemplate"); bb:SetSize(150, fc and 30 or 24); return bb
     end)
     b:SetHeight(fc and 30 or 24); b:SetText("Open " .. (def.shortTitle or def.title)); StyleBtn(b, 110, "primary")
     b:SetScript("OnClick", function() if frame then frame:Hide() end; def.open() end); Tip(b, nil)
+    b.Update = function()                                          -- an addon that is switched off cannot be opened
+      local on = Suite.SwitchOn(def)
+      b:SetEnabled(on); b:SetAlpha(on and 1 or 0.45)
+    end
+    pageLive[#pageLive + 1] = b
+    b.Update()
     place(b, fc and 42 or 34)
   end
   if not fc and def.commands and #def.commands > 0 then
@@ -348,11 +416,16 @@ local function Layout(def)
       local step = o.step or 1
       local function Set(v)
         v = math.max(o.min, math.min(o.max, v))
+        v = math.floor(v * 1000 + 0.5) / 1000                      -- (steps like 0.1 add up to 0.30000000000000004)
         o.set(v); RefreshWidgets()
       end
       s.minus:SetScript("OnClick", function() Set((o.get() or o.min) - step) end)
       s.plus:SetScript("OnClick", function() Set((o.get() or o.min) + step) end)
-      s.Update = function() s.val:SetText((o.fmt or "%s"):format(o.get() or "?")) end
+      s.Update = function()
+        local v, txt = o.get(), nil
+        if o.show and v ~= nil then local ok, r = pcall(o.show, v); if ok and r then txt = tostring(r) end end     -- show: a word for a value ("off")
+        s.val:SetText(txt or (o.fmt or "%s"):format(v or "?"))
+      end
       s.Update(); Tip(s, o.tip); widgets[#widgets + 1] = s
       place(s, fc and 32 or 28)
     elseif o.type == "choice" then
@@ -383,7 +456,7 @@ local function Layout(def)
       local b = Acquire("button", function()
         local bb = CreateFrame("Button", nil, content, "UIPanelButtonTemplate"); bb:SetSize(150, fc and 30 or 24); return bb
       end)
-      b:SetHeight(fc and 30 or 24); b:SetText(o.label)
+      b:SetHeight(fc and 30 or 24); b:SetText(o.label); b:SetEnabled(true); b:SetAlpha(1)
       StyleBtn(b, math.max(110, o.width or 0), o.primary and "primary" or "secondary")
       b:SetScript("OnClick", function() o.func(); RefreshWidgets() end); Tip(b, o.tip)
       place(b, fc and 40 or 32)
@@ -478,15 +551,39 @@ local function Select(id)
 end
 
 ---------------------------------------------------------------- the status dot of a row
--- An addon may pass  active = function() return true | false, "why" end  when it registers. false means it is switched off: its dot
--- in the list turns grey and the tooltip says why. No function, a function that fails, or an answer of nil: the addon counts as on.
-local DOT_ON, DOT_OFF = { 0.37, 0.88, 0.54 }, { 0.46, 0.46, 0.52 }
+-- An addon registers a  switch = { get, set, label, help }  (its ON/OFF button on the page, see the top of this file). Switched off: its dot in
+-- the list turns grey and the tooltip says what it controls. An addon may also pass  active = function() return true | false, "why" end  for anything
+-- else that makes it inactive (for example a class check). No switch and no function, a function that fails, or an answer of nil: the addon counts as on.
+function Suite.SwitchOn(def)
+  local sw = def and def.switch
+  if type(sw) ~= "table" or type(sw.get) ~= "function" then return true end
+  local ok, on = pcall(sw.get)
+  if not ok then return true end
+  return on and true or false
+end
+
 function Suite.IsActive(id)
   local def = Suite.registry[id]
-  if not def or type(def.active) ~= "function" then return true end
+  if not def then return true end
+  if not Suite.SwitchOn(def) then
+    local sw = def.switch
+    return false, sw.why or ((sw.label or def.title) .. " is switched off. Press ON on its page to switch it on again.")
+  end
+  if type(def.active) ~= "function" then return true end
   local ok, on, why = pcall(def.active)
   if not ok then return true end
   return on ~= false, why
+end
+
+-- what the ON/OFF button does (and /suite on NAME, /suite off NAME): true when the addon has a switch and it was set
+function Suite.SetSwitch(id, on)
+  local def = Suite.registry[id]
+  local sw = def and def.switch
+  if type(sw) ~= "table" or type(sw.set) ~= "function" then return false end
+  local ok, err = pcall(sw.set, on and true or false)
+  if not ok then print("|cff69ccf0Addon Suite 3000|r: |cffff4040" .. (def.title or id) .. " could not be switched: " .. tostring(err) .. "|r") return false end
+  Suite.RefreshStatus()
+  return true
 end
 
 local function PaintDot(b, on)
@@ -505,6 +602,7 @@ function Suite.RefreshStatus()
       PaintDot(b, on)
     end
   end
+  for _, w in ipairs(pageLive) do w.Update() end                  -- the ON/OFF row and the Open button of the page that is open
 end
 
 local function RowTip(b)
@@ -515,7 +613,8 @@ local function RowTip(b)
   local on, why = Suite.IsActive(b.id)
   if on then
     GameTooltip:AddLine("Active", DOT_ON[1], DOT_ON[2], DOT_ON[3])
-    if type(def.active) ~= "function" then GameTooltip:AddLine("This addon has no on/off switch.", 0.7, 0.7, 0.75, true) end
+    if def.switch then GameTooltip:AddLine("Switch it off with the ON/OFF button on its page.", 0.7, 0.7, 0.75, true)
+    elseif type(def.active) ~= "function" then GameTooltip:AddLine("This addon has no on/off switch.", 0.7, 0.7, 0.75, true) end
   else
     GameTooltip:AddLine("Switched off", 0.8, 0.8, 0.85)
     if why then GameTooltip:AddLine(why, 0.7, 0.7, 0.75, true) end
@@ -868,12 +967,34 @@ SlashCmdList["MAGESUITE"] = function(msg)
     Suite.Open(); Suite.ShowChangelog(true)
   elseif msg == "list" then
     for _, id in ipairs(Suite.order) do print("|cff69ccf0Addon Suite 3000|r: " .. Suite.registry[id].title) end
+  elseif msg == "status" then
+    print("|cff69ccf0Addon Suite 3000|r: which addons are switched on")
+    for _, id in ipairs(Suite.order) do
+      local d = Suite.registry[id]
+      local on, why = Suite.IsActive(id)
+      print(("  %s  %s%s"):format(on and "|cff5fe08aon |r" or "|cff8a8a96off|r", d.title, (not on and why) and ("  |cff8a8a96- " .. why .. "|r") or ""))
+    end
+  elseif msg:match("^on%s") or msg:match("^off%s") then
+    local want, name = msg:match("^(%a+)%s+(.+)$")
+    local hit, n = nil, 0
+    for _, id in ipairs(Suite.order) do
+      local d = Suite.registry[id]
+      local t = d.title:lower()
+      if id:lower() == name or t == name or (d.shortTitle and d.shortTitle:lower() == name) then hit, n = id, 1 break end
+      if t:find(name, 1, true) or id:lower():find(name, 1, true) then hit = id; n = n + 1 end
+    end
+    if n ~= 1 then print("|cff69ccf0Addon Suite 3000|r: " .. (n == 0 and "no addon with that name. /suite status lists them." or "more than one addon matches: be more exact.")) return end
+    local d = Suite.registry[hit]
+    if not d.switch then print("|cff69ccf0Addon Suite 3000|r: " .. d.title .. " has no on/off switch.") return end
+    if Suite.SetSwitch(hit, want == "on") then
+      print("|cff69ccf0Addon Suite 3000|r: " .. d.title .. (Suite.SwitchOn(d) and " is on." or " is off."))
+    end
   elseif msg == "taint" then
     Suite.TaintReport()
   else
     for _, id in ipairs(Suite.order) do
       if id:lower() == msg or Suite.registry[id].title:lower() == msg then Suite.Open(id) return end
     end
-    print("|cff69ccf0Addon Suite 3000|r: /suite  |  /suite minimap  |  /suite list  |  /suite version  |  /suite changelog  |  /suite taint  |  /suite <addon name>")
+    print("|cff69ccf0Addon Suite 3000|r: /suite  |  /suite minimap  |  /suite list  |  /suite status  |  /suite on|off <addon>  |  /suite version  |  /suite changelog  |  /suite taint  |  /suite <addon name>")
   end
 end

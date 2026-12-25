@@ -1,17 +1,18 @@
 {
-  "bundle": "2.9.1",
+  "bundle": "2.10.0",
   "date": "2026-12-25",
   "addons": {
-    "MageSuite": "1.14.1",
-    "MageScrolls": "1.9.2",
-    "MageGems": "1.7",
-    "MageIntel": "1.7.1",
-    "MageWand": "1.2.1",
-    "MageSheepFocus": "2.1",
-    "MageTrade": "1.1.2",
-    "MageLibrary": "1.0.1",
-    "MageReagents": "1.0.1",
-    "MagePortals": "1.0.1",
-    "DungeonUpgrades": "3.7.1"
+    "MageSuite": "1.15.0",
+    "MageScrolls": "1.10.0",
+    "MageGems": "1.8",
+    "MageIntel": "1.8.0",
+    "MageWand": "1.2.2",
+    "MageSheepFocus": "2.2",
+    "MageTrade": "1.1.3",
+    "MageLibrary": "1.1.0",
+    "MageReagents": "1.0.2",
+    "MagePortals": "1.0.2",
+    "DungeonUpgrades": "3.8.0",
+    "MageCamera": "1.0.0"
   }
 }

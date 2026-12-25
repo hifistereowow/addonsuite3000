@@ -30,6 +30,7 @@ local GetItemStats = (C_Item and C_Item.GetItemStats) or GetItemStats
 local IsUsable = (C_Item and C_Item.IsUsableItem) or IsUsableItem
 
 local DEFAULTS = {
+  enabled = true,       -- the ON/OFF switch on the addon's page (/du on|off): off = no window, no background loading
   dropsPerBoss = 2,     -- how many loot items you assume a boss drops
   minUpgradePct = 3,    -- ignore upgrades smaller than this % of the equipped piece
   levelBuffer = 0,      -- also show items that need up to N levels above you
@@ -344,7 +345,7 @@ end
 
 local function StartLoader()
   local D = DungeonUpgrades_Data
-  if loader.running or not D then return end
+  if loader.running or not D or (cfg and cfg.enabled == false) then return end
   -- only dungeons you can plausibly use, closest to your level first
   local plvl = UnitLevel("player")
   local order = {}
@@ -365,6 +366,7 @@ local function StartLoader()
   local BATCH = 40
   local ticker
   ticker = C_Timer.NewTicker(0.25, function()
+    if cfg.enabled == false then ticker:Cancel(); loader.running = false return end         -- switched off while it was loading
     local sent = 0
     while pos <= #ids and sent < BATCH do
       local id = ids[pos]; pos = pos + 1
@@ -952,6 +954,25 @@ local function BuildUI()
   return BuildWindow(false)
 end
 
+-- every way to open the window goes through here: a switched-off addon stays closed
+local function OpenWindow(toggle)
+  if cfg and cfg.enabled == false then say("switched off. /du on switches it on again.") return end
+  if not ui then return end
+  if toggle and ui:IsShown() then ui:Hide() else ui:Show() end
+end
+
+-- the ON/OFF switch (the page button, /du on|off)
+local function SetEnabled(on)
+  on = on and true or false
+  cfg.enabled = on
+  if not on then
+    if ui and ui:IsShown() then ui:Hide() end
+  else
+    needsCompute = true
+    C_Timer.After(0.5, StartLoader)
+  end
+end
+
 ---------------------------------------------------------------- minimap button
 local function atan2(y, x)
   if x > 0 then return math.atan(y / x)
@@ -985,9 +1006,7 @@ local function BuildMinimapButton()
     end)
   end)
   b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
-  b:SetScript("OnClick", function()
-    if ui then if ui:IsShown() then ui:Hide() else ui:Show() end end
-  end)
+  b:SetScript("OnClick", function() OpenWindow(true) end)
   b:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("Dungeon Upgrades", 1, 0.82, 0)
@@ -1014,8 +1033,13 @@ local function RegisterWithSuite()
     title = "Dungeon Upgrades", shortTitle = "Dungeon Upgrades",
     icon = "Interface\\Icons\\INV_Misc_Spyglass_03", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("DungeonUpgrades", "Version") or nil end)(),
     notes = "Scores every dungeon drop against the gear you wear, groups the upgrades by slot and ranks the dungeons by how much you can expect per run. The Top 5 tab shows your five best dungeons, then their bosses, then the items.",
-    open = function() if ui then ui:Show() end end,
-    commands = { "/du  - open the window", "/du debug  - diagnostics", "/du weights  - list stat weights" },
+    switch = {
+      label = "Dungeon scoring",
+      help = "Off: the window stays closed and nothing is loaded or calculated in the background. Your settings are kept.",
+      get = function() return cfg.enabled ~= false end, set = SetEnabled,
+    },
+    open = function() OpenWindow(false) end,
+    commands = { "/du  - open the window", "/du on | off", "/du debug  - diagnostics", "/du weights  - list stat weights" },
     options = {
       { type = "header", label = "What you can wear" },
       { type = "choice", label = "Armor type", values = { "auto", "cloth", "leather", "mail", "plate", "all" },
@@ -1072,6 +1096,7 @@ local function Later()
   end)
 end
 ev:SetScript("OnEvent", function(_, e)
+  if e ~= "PLAYER_LOGIN" and cfg and cfg.enabled == false then return end              -- switched off: nothing to watch
   if e == "PLAYER_LOGIN" then
     DungeonUpgradesDB = DungeonUpgradesDB or {}
     DungeonUpgradesDB.cfg = DungeonUpgradesDB.cfg or {}
@@ -1092,7 +1117,11 @@ SLASH_DUNGEONUPGRADES1 = "/du"
 SlashCmdList["DUNGEONUPGRADES"] = function(msg)
   local cmd, a, b = (msg or ""):match("^(%S*)%s*(%S*)%s*(%S*)")
   cmd = cmd:lower()
-  if cmd == "minimap" and suiteMode then
+  if cmd == "on" or cmd == "off" then
+    SetEnabled(cmd == "on"); say(cmd == "on" and "on." or "off.")
+  elseif cfg.enabled == false then
+    say("switched off. /du on switches it on again.")
+  elseif cmd == "minimap" and suiteMode then
     say("the Addon Suite 3000 minimap button replaces this one: /suite minimap")
   elseif cmd == "minimap" then
     local m = DungeonUpgradesDB.minimap
@@ -1150,12 +1179,12 @@ SlashCmdList["DUNGEONUPGRADES"] = function(msg)
     say(key .. " = " .. tostring(cfg[key]))
     Compute(); ui.Refresh()
   elseif cmd == "help" then
-    say("/du  - open window       /du minimap  - show/hide the minimap button")
+    say("/du  - open window       /du minimap  - show/hide the minimap button       /du on | off  - switch it")
     say("/du weights | /du weight ITEM_MOD_xxx 1.0  - stat weights")
     say("/du set drops 2 | pct 3 | buffer 0 | trash 0.15 | rare 0.5 | raids on|off")
     say("/du set armor auto|cloth|leather|mail|plate|all    /du set weapons caster|all    /du set opacity 0.7")
     say("/du set top5 on  or  /du set top5 off  - show or hide the Top 5 tab")
   else
-    if ui:IsShown() then ui:Hide() else ui:Show() end
+    OpenWindow(true)
   end
 end

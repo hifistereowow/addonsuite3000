@@ -357,7 +357,7 @@ sim.run("SlashCmdList.MAGELIBRARY('debug')")
 ok &= check('/mlib debug: three lines', len(chat(sim)) == 3, chat(sim))
 clear_chat(sim)
 sim.run("SlashCmdList.MAGELIBRARY('help')")
-ok &= check('/mlib help', len(chat(sim)) == 4 and chat_has(sim, '/mlib next'), chat(sim))
+ok &= check('/mlib help', len(chat(sim)) == 5 and chat_has(sim, '/mlib next') and chat_has(sim, '/mlib on | off'), chat(sim))
 ok &= check('/magelibrary is the same command', sim.run("return SLASH_MAGELIBRARY1 == '/mlib' and SLASH_MAGELIBRARY2 == '/magelibrary'") is True)
 
 # ---------------------------------------------------------------- 9. the window in all three looks

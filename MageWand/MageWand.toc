@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Mage Wand
 ## Notes: Right click a hostile monster to target it and start shooting with your wand.
-## Version: 1.2.1
+## Version: 1.2.2
 ## OptionalDeps: MageSuite
 ## SavedVariables: MageWandDB
 MageWand.lua

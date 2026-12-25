@@ -253,12 +253,15 @@ function MageTrade_RegisterSuite()
     title = "Trade Food and Water", shortTitle = "Trade Food and Water",
     icon = "Interface\\Icons\\INV_Misc_Food_73CinnamonRoll", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageTrade", "Version") or nil end)(),
     notes = "When a trade window is open, a water button and a food button always appear next to it. Left-click puts a stack into the trade. Right-click always casts the highest rank of Conjure Water or Conjure Food.",
-    active = function() return Opt("enabled") and true or false, "The trade buttons are switched off. Tick \"Show the buttons while trading\" on its page." end,
+    switch = {
+      label = "Trade buttons",
+      help = "Off: no buttons appear next to the trade window. Your settings are kept.",
+      get = function() return Opt("enabled") and true or false end,
+      set = function(v) MageTradeDB.enabled = v and true or false; Update() end,
+    },
     commands = { "/mt  - status", "/mt scan  - list the conjured items found in your bags", "/mt side left|right", "/mt scale 1.2" },
     options = {
       { type = "header", label = "Trade buttons" },
-      { type = "toggle", label = "Show the buttons while trading", get = function() return Opt("enabled") end,
-        set = function(v) MageTradeDB.enabled = v; Update() end },
       { type = "choice", label = "Side of the trade window", values = { "right", "left" },
         get = function() return Opt("side") end, set = function(v) MageTradeDB.side = v; Place() end },
       { type = "stepper", label = "Button size", min = 60, max = 200, step = 10, fmt = "%d%%",

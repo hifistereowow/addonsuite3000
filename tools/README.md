@@ -65,5 +65,20 @@ Not part of the game addon (the CurseForge package ignores this folder).
   Mage Scrolls must leave the game's own lists alone (`UISpecialFrames` stays empty, `StaticPopupDialogs` is never created, no new
   global outside the suite's names); Escape closes each window and every other key goes on to the game; Mage Scrolls is left alone
   in combat and never eats a game key; the reload window and its buttons; `/suite taint` against made-up tainted entries.
+* `sw_sim.py`, `tests_switch.py`: the ON/OFF button on the page of every addon. `sw_sim.py` loads the suite with the real addons in the simulation (made-up
+  bags, spells, quests, chat, vendors and a combat flag a test can turn on) and records which events each addon listens to. `tests_switch.py`
+  checks the switch row in all three looks (ON green and glowing, OFF grey, the orange "applies when combat ends" line, the greyed Open button, the dot),
+  `MageSuite.SwitchOn`, `IsActive` and `SetSwitch`, `/suite status`, `/suite on NAME` and `off NAME` (by id, several matches, unknown name, no
+  switch, a failing callback), a switch pressed in combat, and for Mana Gems, Mage Scrolls, Sheep Focus, Mage Library, Dungeon Upgrades, Mage Trade,
+  Mage Reagents and Mage Portals what OFF really does (nothing on screen, nothing bought, no events watched, nothing left waiting, saved across a
+  login) and that ON brings it back. The switches of Mage Wand and Intellect Buffs are checked in `tests_wand.py` and `tests_mi.py`.
+* `mc_sim.py`: a make-believe game world for Camera Distance: a virtual clock with ordered timers, the camera settings (with limits, refusals and a
+  game that changes them), a camera that moves toward its target at the zoom speed and counts a zoom call from where it is heading, the mouse wheel,
+  the AFK turn, the situation flags (combat, mount, swimming, indoors, rested, taxi, vehicle, casting, NPC windows, instance types) and the
+  chat. `tests_camera.py` runs the real addon in it: the maximum distance and presets, switching off and on, other addons and the game
+  changing a setting, a setting the game refuses, the move engine (queued moves, a hand zoom in between, a stalled camera, no zoom-speed
+  setting, a crash in the middle of a move, logout, loading screens), smart zoom for every situation (priorities, waiting times, first person, cut
+  scenes, keeping your own zoom, peek, AFK), the feel settings, the page in all three looks, the commands, the key bindings and that nothing private is
+  saved.
 
 Needs Python 3 with `lupa`, `numpy`, `opencv-python` and `pillow`. It is a stand-in, not the game: always look at the real window too.

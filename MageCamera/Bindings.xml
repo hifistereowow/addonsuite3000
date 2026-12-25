@@ -1,0 +1,14 @@
+<Bindings>
+  <Binding name="MAGECAMERA_PEEK" header="MAGECAMERA" category="ADDONS" runOnUp="true">
+    MageCamera_Peek(keystate == "down")
+  </Binding>
+  <Binding name="MAGECAMERA_PRESET_NEXT" category="ADDONS">
+    MageCamera_PresetNext()
+  </Binding>
+  <Binding name="MAGECAMERA_PRESET_PREV" category="ADDONS">
+    MageCamera_PresetPrev()
+  </Binding>
+  <Binding name="MAGECAMERA_SMART" category="ADDONS">
+    MageCamera_ToggleSmart()
+  </Binding>
+</Bindings>

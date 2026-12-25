@@ -379,21 +379,27 @@ tog['set'](True)
 check('... on again', sim.run("return MageWandDB.camera") is True and cam_shown(sim))
 note = [o for o in opts if o.get('type') == 'text'][0]['label']
 check('the note explains the drag and the modifier key', 'drag' in note and 'modifier' in note and 'drag does not turn' not in note, note)
-# the status dot of the suite list: green while the wand is on, grey after /mw off
-act = page['active']
-check('the page has an active() for the status dot', act is not None)
-r = act()
-check('... on: green', r[0] is True, r)
+# the ON/OFF switch of the page (and with it the status dot of the suite list): on while the wand is on, off after /mw off
+sw = page['switch']
+check('the page has an ON/OFF switch (get and set)', sw is not None and sw['get'] is not None and sw['set'] is not None)
+check('... no "Enabled" box left in the options (the switch replaces it)', 'Enabled' not in labels, labels)
+check('... on by default', sw['get']() is True)
 sim.run("SlashCmdList.MAGEWAND('off')")
-r = act()
-check('... /mw off: grey, with a reason that names /mw on', r[0] is False and 'switched off' in r[1] and '/mw on' in r[1], r)
+check('... /mw off: the switch reads off', sw['get']() is False)
 sim.run("SlashCmdList.MAGEWAND('on')")
-check('... /mw on: green again', act()[0] is True)
-enabled = [o for o in opts if o.get('label') == 'Enabled'][0]
-enabled['set'](False)
-check('... the Enabled box on the page greys it too', act()[0] is False)
-enabled['set'](True)
-check('... and ticking it turns it green again', act()[0] is True)
+check('... /mw on: on again', sw['get']() is True)
+sw['set'](False)
+check('... pressing OFF on the page: saved and the right click is released',
+      sim.run("return MageWandDB.enabled") is False and sw['get']() is False and sim.run("return DRIVERS.wand") is None)
+sw['set'](True)
+check('... pressing ON: back, the right click is taken over again', sim.run("return MageWandDB.enabled") is True and sw['get']() is True and sim.run("return DRIVERS.wand") is not None)
+check('... the page states what off means', 'right click works as the game does it' in sw['help'], sw['help'])
+sim.run("IN_COMBAT = true")
+sw['set'](False)
+check('... in combat the change waits and the page says so', sw['note']() is not None and 'combat' in sw['note'](), sw['note']())
+sim.run("IN_COMBAT = false; EVENT('PLAYER_REGEN_ENABLED')")
+check('... after combat it is applied and the remark is gone', sw['note']() is None and sw['get']() is False)
+sw['set'](True)
 cmds = [str(c) for c in page['commands'].values()]
 check('the commands list has /mw camera and /mw target', '/mw camera on|off' in cmds and '/mw target on|off' in cmds, cmds)
 check('... and /mw debug', any(c.startswith('/mw debug on|off') for c in cmds), cmds)

@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Camera Distance
+## Notes: Sets how far the camera can zoom out (up to 39 yards), with presets and a peek key. Smart zoom can move the camera by itself in combat, on a mount, at an NPC, while fishing, swimming, indoors or in a city, and bring it back afterwards. Works on every class.
+## Version: 1.0.0
+## OptionalDeps: MageSuite
+## SavedVariables: MageCameraDB
+MageCamera.lua
+MageCameraUI.lua
