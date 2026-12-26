@@ -5,7 +5,7 @@ A suite of World of Warcraft addons for WoW Forever (Midnight client, interface 
 
 Watch the 1:45 demo on YouTube:
 
-[![Addon Suite 3000 demo video](https://img.youtube.com/vi/Gn1vX6fksDA/maxresdefault.jpg)](https://youtu.be/xAzH7iWa8yE)
+[![Addon Suite 3000 demo video](https://img.youtube.com/vi/xAzH7iWa8yE/maxresdefault.jpg)](https://youtu.be/xAzH7iWa8yE)
 
 | Addon | What it does | Class |
 |---|---|---|
