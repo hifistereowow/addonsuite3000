@@ -62,7 +62,7 @@ def build(style='firstclass', db='', ddb='', du=None, drop=None):
     sim.load(ROOT + '/DungeonUpgrades/DungeonUpgradesData.lua')
     n0 = int(sim.run("return #ALL"))
     sim.run("DU_N0 = %d" % n0)                                  # (frames above this index belong to Dungeon Upgrades)
-    sim.load(du or (ROOT + '/DungeonUpgrades/DungeonUpgrades.lua'))
+    sim.load(du or os.environ.get('DU_LUA') or (ROOT + '/DungeonUpgrades/DungeonUpgrades.lua'))      # (DU_LUA: run the tests on another copy of the file)
     sim.run("""for i = %d + 1, #ALL do local f = ALL[i]; if f._scripts and f._scripts.OnEvent then f:Fire('OnEvent', 'PLAYER_LOGIN') end end""" % n0)
     return sim
 

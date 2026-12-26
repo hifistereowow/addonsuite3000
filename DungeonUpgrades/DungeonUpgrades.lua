@@ -531,10 +531,15 @@ local function BuildWindow(useFC)
   -- colours inside the texts
   local CHEAD, CGOLD, CGREEN, CGRAY, CGRAY2 = "|cffffd100", "|cffffd100", "|cff40ff40", "|cff999999", "|cffaaaaaa"
   if fcui then CHEAD, CGOLD, CGREEN, CGRAY, CGRAY2 = "|cff6fe6f0", "|cffffc46b", "|cff5ee08a", "|cffb9a6d8", "|cffb9a6d8" end
+  local PLATE = { 0.02, 0, 0.06, 0.88 }                      -- the dark base under the item lines of the First Class look
 
   f.ApplyAlpha = function()
     local a = math.max(0.2, math.min(1, cfg.alpha or 1))
-    if fcui then fcui.SetAlpha(a) return end
+    if fcui then
+      fcui.SetAlpha(a)
+      for _, r in ipairs(f.rows or {}) do if r.plate then r.plate:SetAlpha(a) end end      -- the dark base under the lines fades with the window
+      return
+    end
     if TH then TH.SetAlpha(f, a) return end
     f.bg:SetAlpha(a)
     f:SetBackdropBorderColor(1, 1, 1, math.max(a, 0.35))
@@ -693,8 +698,12 @@ local function BuildWindow(useFC)
     if fcui then FC.Grad(r.bg, "HORIZONTAL", FC.pink, 0.32, FC.pink, 0.03)      -- group heads: a pink fade
     else r.bg:SetColorTexture(1, 0.82, 0, 0.12) end
     r.bg:Hide()
-    if fcui then                                                                  -- every second line a little lighter
-      r.zebra = r:CreateTexture(nil, "BACKGROUND", nil, -7); r.zebra:SetAllPoints(); r.zebra:SetColorTexture(1, 1, 1, 0.04)
+    if fcui then
+      -- a dark base under every line that is not a group head: the blue and purple item names are hard to read on the violet glass
+      -- (which turns pink toward the bottom of the list), and on this base they have the same contrast on every line
+      r.plate = r:CreateTexture(nil, "BACKGROUND", nil, -8); r.plate:SetAllPoints()
+      r.plate:SetColorTexture(PLATE[1], PLATE[2], PLATE[3], PLATE[4]); r.plate:Hide()
+      r.zebra = r:CreateTexture(nil, "BACKGROUND", nil, -7); r.zebra:SetAllPoints(); r.zebra:SetColorTexture(1, 1, 1, 0.04)      -- every second line a little lighter
       r.zebra:Hide()
       r.iconRing = r:CreateTexture(nil, "ARTWORK", nil, -1); r.iconRing:SetColorTexture(1, 1, 1, 0.22); r.iconRing:Hide()
     end
@@ -716,7 +725,7 @@ local function BuildWindow(useFC)
     -- Top 5 tab: a bar behind the line shows how much it is worth compared to the best line, and an arrow marks the lines you can open
     r.bar = r:CreateTexture(nil, "BACKGROUND", nil, -5)
     r.bar:SetPoint("TOPLEFT", 0, 0); r.bar:SetPoint("BOTTOMLEFT", 0, 0); r.bar:SetWidth(1)
-    if fcui then FC.Grad(r.bar, "HORIZONTAL", FC.cyan, 0.24, FC.pink, 0.16) else r.bar:SetColorTexture(1, 0.82, 0, 0.16) end
+    if fcui then FC.Grad(r.bar, "HORIZONTAL", FC.cyan, 0.13, FC.pink, 0.10) else r.bar:SetColorTexture(1, 0.82, 0, 0.16) end      -- (weak, so the names on it stay readable)
     r.bar:Hide()
     r.chev = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     r.chev:SetPoint("RIGHT", -6, 0); r.chev:SetText(">")
@@ -740,6 +749,7 @@ local function BuildWindow(useFC)
     end)
     f.rows[i] = r
   end
+  f.ApplyAlpha()                                              -- (the plates of the rows follow the opacity from the start)
 
   -- a few lines of explanation under a short Top 5 list (the free space would stay empty otherwise)
   f.t5info = P:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -870,6 +880,7 @@ local function BuildWindow(useFC)
       r.bg:Hide(); r.icon:Hide(); r.bar:Hide(); r.chev:Hide()
       r.name:SetWidth(COLS.c2 - COLS.name - 5)                  -- (only the second line of a Top 5 dungeon is wider)
       if r.iconRing then r.iconRing:Hide() end
+      if r.plate then r.plate:SetShown(e ~= nil and e.kind ~= "head") end
       if r.zebra then
         local shade = e ~= nil and e.kind ~= "head" and (e.shade ~= nil and e.shade or (i + offset) % 2 == 0)
         r.zebra:SetShown(shade and true or false)

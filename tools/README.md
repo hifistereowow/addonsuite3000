@@ -9,7 +9,9 @@ Not part of the game addon (the CurseForge package ignores this folder).
   style switch, fallbacks to the Miami look). Writes preview images to `/tmp`.
 * `du_preview.py [out.png] [time]`: builds the Dungeon Upgrades window with made-up item data and draws it.
 * `tests_du.py`: the same kind of checks for the Dungeon Upgrades window (First Class look, both old tabs, sorting,
-  scrolling, opacity, animation switch, fallbacks).
+  scrolling, opacity, animation switch, fallbacks) and its readability: every tab of the First Class window is drawn without any text and the
+  contrast of the game's blue (rare) and purple (epic) against the picture behind the names is measured, the dark base under the lines (not under group
+  heads), its opacity and that the Miami and Plain looks have none. `DU_LUA` points `du_preview.py` and the tests at another copy of `DungeonUpgrades.lua`.
 * `mi_preview.py [out.png] [style] [time]`: builds the Intellect (Mage Intel) window with a made-up group (party or raid) and draws it.
 * `tests_mi.py`: checks for the Intellect window: the First Class look, Miami and plain (compared with the version before when
   `/tmp/mi_old.lua` or `MI_OLD` points to its `MageIntel.lua`), the cast button and its macro, the states (many, one, nobody in

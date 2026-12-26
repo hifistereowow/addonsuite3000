@@ -106,6 +106,74 @@ ok &= check('missing picture: window is 860 wide classic', abs((lambda w: w[2] -
 ok &= check('missing picture: 19 rows', s3.run("local n = 0; for _, r in ipairs(DungeonUpgradesFrame.rows) do if r:IsShown() then n = n + 1 end end return n") == 19)
 items, ties = s3.dump(); save(s3.render(window(s3), items=items), '/tmp/du_fallback.png')
 
+# 8. readability: the item names (blue = rare, purple = epic) sit on a dark base in the First Class look
+import numpy as np
+
+def lin(v): return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+def lum(rgb): r, g, b = (lin(float(c)) for c in rgb); return 0.2126 * r + 0.7152 * g + 0.0722 * b
+def contrast(a, b):
+    la, lb = lum(a), lum(b)
+    la, lb = max(la, lb), min(la, lb)
+    return (la + 0.05) / (lb + 0.05)
+RARE, EPIC = (0, 0x70 / 255, 0xdd / 255), (0xa3 / 255, 0x35 / 255, 0xee / 255)       # the game's colours of rare and epic items
+
+TABS = r"""
+function BTN(text) for _, f in ipairs(ALL) do if f._type == 'Button' and BTEXT(f) == text then return f end end end
+function CLICKROW(i, button) local r = DungeonUpgradesFrame.rows[i]; r._scripts.OnClick(r, button or 'LeftButton') end
+"""
+
+def fresh(**kw):
+    s_ = build(**kw)
+    show(s_)
+    s_.run(LUAHELP); s_.run(TABS)
+    return s_
+
+def under_names(s_):
+    """the colour of the picture behind the name and the 'best item' column of every line that is not a group head, drawn without any text"""
+    s_.run("for _, r in ipairs(REG) do if r._type == 'FontString' then r:Hide() end end")
+    items_, _ = s_.dump()
+    win = window(s_)
+    cv = s_.render(win, items=items_)
+    out = []
+    for i in range(1, int(s_.run("return #DungeonUpgradesFrame.rows")) + 1):
+        if not s_.run("local r = DungeonUpgradesFrame.rows[%d]; return r:IsShown() and not r.bg:IsShown()" % i):
+            continue
+        rl, rt, rr, rb = s_.run("return RECT(DungeonUpgradesFrame.rows[%d])" % i)
+        for col in ('name', 'src'):
+            l, t, r_, b = s_.run("return RECT(DungeonUpgradesFrame.rows[%d].%s)" % (i, col))
+            x0, x1 = int((l - win[0]) * 2) + 4, int((min(r_, l + 220) - win[0]) * 2) - 4
+            y0, y1 = int((rt - win[1]) * 2) + 6, int((rb - win[1]) * 2) - 6
+            out.append(cv[y0:y1, x0:x1].reshape(-1, 3).mean(0))
+    return out
+
+def worst(colors):
+    return min(min(contrast(RARE, c), contrast(EPIC, c)) for c in colors)
+
+PAGES = (('by slot', [], 3.6), ('dungeons', ["BTN('Dungeons'):Click()"], 3.6), ('Top 5, dungeons', ["BTN('Top 5'):Click()"], 3.0),
+         ('Top 5, bosses', ["BTN('Top 5'):Click()", "CLICKROW(1)"], 3.0), ('Top 5, items', ["BTN('Top 5'):Click()", "CLICKROW(1)", "CLICKROW(1)"], 3.0))
+for label, steps, need in PAGES:
+    sr = fresh()
+    for st in steps: sr.run(st)
+    cols = under_names(sr)
+    w = worst(cols)
+    ok &= check('First Class %s: blue and purple names keep a contrast of %.1f:1 on every line (worst %.2f, %d places)' % (label, need, w, len(cols)), len(cols) >= 10 and w >= need, round(w, 2))
+
+sr = fresh()
+rows_ = int(sr.run("return #DungeonUpgradesFrame.rows"))
+shown = [i for i in range(1, rows_ + 1) if sr.run("return DungeonUpgradesFrame.rows[%d]:IsShown()" % i)]
+heads = [i for i in shown if sr.run("return DungeonUpgradesFrame.rows[%d].bg:IsShown()" % i)]
+ok &= check('dark base: every line has a plate, a group head shows none, every other line shows it', len(heads) >= 1 and all(sr.run("return DungeonUpgradesFrame.rows[%d].plate ~= nil" % i) for i in range(1, rows_ + 1)) and
+            all((sr.run("return DungeonUpgradesFrame.rows[%d].plate:IsShown()" % i) is True) == (i not in heads) for i in shown), (len(shown), heads))
+pr, pg, pb, pa = (sr.run("return DungeonUpgradesFrame.rows[%d].plate._color and DungeonUpgradesFrame.rows[%d].plate._color[%d]" % (shown[1], shown[1], k)) or 0 for k in (1, 2, 3, 4))
+ok &= check('dark base: near black and mostly opaque (plate colour %.2f %.2f %.2f, opacity %.2f)' % (pr, pg, pb, pa), lum((pr, pg, pb)) < 0.01 and pa >= 0.8)
+for lvl, name in ((0.5, '50 %'), (0.2, '20 %'), (1.0, '100 %')):
+    sr.run("DungeonUpgradesDB.cfg.alpha = %s; DungeonUpgradesFrame.ApplyAlpha()" % lvl)
+    al = [sr.run("return DungeonUpgradesFrame.rows[%d].plate._alpha or 1" % i) for i in shown if i not in heads]
+    ok &= check('dark base follows the window opacity (%s)' % name, all(abs(a - lvl) < 1e-6 for a in al), set(al))
+for style, db, name in (('miami', '', 'Miami'), ('firstclass', ', theme = false', 'Plain')):
+    s2 = fresh(style=style, db=db)
+    ok &= check('%s look: no plates (the window is dark already)' % name, all(s2.run("return DungeonUpgradesFrame.rows[%d].plate == nil" % i) for i in range(1, 20)))
+
 # the Top 5 tab is covered by tests_top5.py (levels, sorting, switch, parts of Dire Maul and co.)
 ok &= check('First Class window: Top 5 button next to the other tabs',
             sim.run("for _, f in ipairs(ALL) do if f._type=='Button' and BTEXT(f)=='Top 5' then return f:IsShown() end end return false") is True)
