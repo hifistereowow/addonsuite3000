@@ -3,7 +3,7 @@
 
 A suite of World of Warcraft addons for WoW Forever (Midnight client, interface 16001), with one hub window and minimap button for all of them.
 
-Watch the 1:45 demo on YouTube:
+Watch the 2:32 demo on YouTube:
 
 [![Addon Suite 3000 demo video](https://img.youtube.com/vi/xAzH7iWa8yE/maxresdefault.jpg)](https://youtu.be/xAzH7iWa8yE)
 
