@@ -9,7 +9,7 @@ import sys
 import os, sys, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wowsim import Sim, ROOT
-import sw_sim, ml_sim, mr_sim, mp_sim
+import sw_sim, ml_sim, mr_sim, mp_sim, secure_sim
 
 passed = failed = 0
 
@@ -263,6 +263,7 @@ NUM_BAG_SLOTS = 4
 def scrolls(saved='nil'):
     sim = sw_sim.build()
     sim.run(SCROLLS_WORLD)
+    secure_sim.install(sim)                          # (the button and the list are secure frames: clicks run the game's snippet)
     sim.run("MageScrollsDB = %s" % saved)
     sim.load(ROOT + '/MageScrolls/MageScrolls.lua')
     sim.run("FIRE('PLAYER_LOGIN'); TICK()")
@@ -278,7 +279,7 @@ sim = scrolls()
 check('Mage Scrolls: on by default, the scroll button shows', sc_state(sim)[0] is True, sc_state(sim))
 sw = sim.run("return MageSuite.registry.MageScrolls.switch")
 check('Mage Scrolls: the page has a switch', sw is not None and sw['label'] == 'Scroll button and list')
-sim.run("MageScrollsButton._scripts.OnClick(MageScrollsButton)")
+sim.run("SCLICK(MageScrollsButton)")
 check('Mage Scrolls: the list opens with a click', sc_state(sim) == (True, True), sc_state(sim))
 sim.run("MageSuite.registry.MageScrolls.switch.set(false)")
 check('Mage Scrolls: OFF hides the button and the list', sc_state(sim) == (False, False), sc_state(sim))

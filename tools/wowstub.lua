@@ -86,6 +86,8 @@ function Region:GetObjectType() return self._type end
 function Region:GetName() return self._name end
 function Region:IsVisible() local o = self; while o do if o._shown == false then return false end; o = o._parent end; return true end
 function Region:GetPoint(i) local p = self._points[i or 1]; if p then return p.point, p.rel, p.relPoint, p.x, p.y end end
+function Region:GetNumPoints() return #self._points end
+function Region:GetEffectiveScale() local s, o = 1, self; while o do s = s * (o._scale or 1); o = o._parent end return s end
 function Region:SetFrameLevel(n) self._level = n end
 
 -------------------------------------------------------------- layout
@@ -151,6 +153,7 @@ function Frame:GetPropagateKeyboardInput() return self._prop end
 function Frame:RegisterEvent() end
 function Frame:RegisterUnitEvent() end
 function Frame:SetAttribute(k, v) self._attr = self._attr or {}; self._attr[k] = v end
+function Frame:SetFrameRef(label, ref) self._refs = self._refs or {}; self._refs[label] = ref end
 function Frame:GetAttribute(k) return self._attr and self._attr[k] end
 function Frame:SetClampedToScreen() end
 function Frame:SetClampRectInsets(l, r, t, b) self._clamp = { l, r, t, b } end
@@ -369,6 +372,28 @@ local function eff(o)       -- shown? alpha, clip
   return true, a, clip
 end
 
+-- (a window's backdrop is only drawn when a preview asks for it: DRAW_BACKDROPS = true)
+DRAW_BACKDROPS = false
+local function backdropItems(f, out)
+  local bd = f._backdrop
+  local ok, alpha, clip = eff(f)
+  if not ok then return false end
+  local l, t, r, b = rect_(f, 0)
+  if not l then return false end
+  local drew = false
+  local function add(l1, t1, r1, b1, c)
+    out[#out + 1] = { k = "tex", col = { c[1], c[2], c[3], c[4] or 1 }, a = alpha, l = l1, t = t1, r = r1, b = b1, clip = clip, fr = f._seq, owner = "backdrop" }
+    drew = true
+  end
+  if bd.bgFile and f._bc then add(l, t, r, b, f._bc) end
+  if bd.edgeFile and f._bbc then
+    local e = bd.edgeSize or 1
+    local c = f._bbc
+    add(l, t, r, t + e, c); add(l, b - e, r, b, c); add(l, t + e, l + e, b - e, c); add(r - e, t + e, r, b - e, c)
+  end
+  return drew
+end
+
 function DUMP()
   CACHE = {}
   local frames = {}
@@ -391,6 +416,7 @@ function DUMP()
       return a._seq < b._seq
     end)
     local drew = false
+    if DRAW_BACKDROPS and f._backdrop then drew = backdropItems(f, out) end
     for _, r in ipairs(regs) do
       local ok, alpha, clip = eff(r)
       if ok and r._layer ~= "HIGHLIGHT" then
