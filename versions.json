@@ -1,9 +1,9 @@
 {
-  "bundle": "2.14.1",
+  "bundle": "2.14.2",
   "date": "2026-12-26",
   "addons": {
-    "MageSuite": "1.15.5",
-    "MageScrolls": "1.11.0",
+    "MageSuite": "1.15.6",
+    "MageScrolls": "1.11.1",
     "MageGems": "1.10",
     "MageIntel": "1.8.0",
     "MageWand": "1.2.2",

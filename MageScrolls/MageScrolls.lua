@@ -259,7 +259,7 @@ end
 --   * the button is a secure handler button: its click snippet shows or hides the list inside the game's own secure code,
 --   * the list is a secure frame and every row is a secure item button (attributes, anchors and sizes change out of combat only),
 --   * in combat this addon only changes texts and colours (the counts follow your bags); the rest is redone when the fight ends.
-local ui = { rows = {}, secs = {}, shown = { ready = 0, cipher = 0 } }
+local ui = { rows = {}, secs = {}, shown = { ready = 0, cipher = 0 }, problems = {} }
 local C = { pink = { 1, 0.18, 0.62 }, cyan = { 0.15, 0.9, 1 }, mint = { 0.2, 1, 0.75 }, orange = { 1, 0.7, 0.2 } }      -- (the bank helper's colours)
 local function Style(b)                                       -- (the bank helper's buttons)
   local T = MageSuite and MageSuite.Theme
@@ -409,8 +409,7 @@ local function ApplyButton()
   AnchorMenu()
 end
 
-local function MakeRow(i)
-  local f = ui.f
+local function MakeRow(f, i)
   local r = CreateFrame("Button", "MageScrollsRow" .. i, f, "SecureActionButtonTemplate")
   r:SetHeight(ROWH)
   r:RegisterForClicks("AnyUp", "AnyDown")                      -- the game fires on key-down or key-up depending on its setting, never both
@@ -443,41 +442,82 @@ local function MakeRow(i)
         if InCombatLockdown() then self.gone = true; SetRowCount(self, self.count or 0) end      -- the list itself changes after the fight
         if Later then Later(0.2) end
       end
-    elseif Opt("closeAfterUse") and not InCombatLockdown() then ui.f:Hide() end
+    elseif Opt("closeAfterUse") and not InCombatLockdown() then f:Hide() end
   end)
   r:Hide()
   return r
 end
 
-local function MakeSection()
-  local f = ui.f
+local function MakeSection(f)
   local s = { label = Text(f, 10, "LEFT"), count = Chip(f, 10) }
   s.line = f:CreateTexture(nil, "BORDER")
   s.label:SetText(""); s.line:Hide()
   return s
 end
 
+-- the game's own way of linking the button to the list for its click snippet: the frame's method, or else the game's function for it
+-- (a frame made from several templates at once may miss the method: the game sets it up in the OnLoad script of the secure template only)
+local function LinkMenu(b, f)
+  local ok, err = pcall(function() b:SetFrameRef("menu", f) end)
+  if ok then return "method" end
+  if type(SecureHandlerSetFrameRef) == "function" then
+    local ok2, err2 = pcall(SecureHandlerSetFrameRef, b, "menu", f)
+    if ok2 then return "function" end
+    error(tostring(err) .. " / " .. tostring(err2), 0)
+  end
+  error(err, 0)
+end
+
+-- a filled panel with a 2 pixel border, drawn with plain textures. The secure frames are made from the game's secure template alone:
+-- a second template (BackdropTemplate) can replace the first one's setup, and the secure frame then lacks its methods.
+local function Panel(fr, bg, edge)
+  fr.panelBg = fr:CreateTexture(nil, "BACKGROUND"); fr.panelBg:SetAllPoints(); fr.panelBg:SetColorTexture(bg[1], bg[2], bg[3], bg[4] or 1)
+  fr.panelEdge = {}
+  local function Strip(p1, p2, w, h)
+    local t = fr:CreateTexture(nil, "BORDER")
+    t:SetColorTexture(edge[1], edge[2], edge[3], 1)
+    t:SetPoint(p1); t:SetPoint(p2)
+    if w then t:SetWidth(w) end
+    if h then t:SetHeight(h) end
+    fr.panelEdge[#fr.panelEdge + 1] = t
+  end
+  Strip("TOPLEFT", "TOPRIGHT", nil, 2); Strip("BOTTOMLEFT", "BOTTOMRIGHT", nil, 2)
+  Strip("TOPLEFT", "BOTTOMLEFT", 2, nil); Strip("TOPRIGHT", "BOTTOMRIGHT", 2, nil)
+end
+
 local function Build()
   PAL = Palette()
   local T = MageSuite and MageSuite.Theme
   if PAL.miami and T then C = { pink = T.pink, cyan = T.cyan, mint = T.mint, orange = T.orange } end
+  ui.problems = {}
+
+  -- The setup is made of steps. A step that talks to the game's secure code runs on its own: if the game refuses it, the other steps
+  -- still happen and the problem is written down (shown once in chat, and by /scrolls debug). ui.f and ui.btn are set at the very end,
+  -- so no other code ever meets a half-built list or button.
+  local function Step(name, fn)
+    local ok, err = pcall(fn)
+    if not ok then ui.problems[#ui.problems + 1] = name .. ": " .. tostring(err) end
+    return ok
+  end
+  local function Make(kind, name, secure)            -- a secure frame if the game allows it; else a plain one (it then works out of combat only)
+    local ok, fr = pcall(CreateFrame, kind, name, UIParent, secure)
+    if ok and fr then return fr, true end
+    ui.problems[#ui.problems + 1] = name .. ": " .. tostring(fr)
+    return CreateFrame(kind, name, UIParent), false
+  end
 
   -- the list: a secure frame (so the game itself can show and hide it in combat), anchored to the button
-  local f = CreateFrame("Frame", "MageScrollsFrame", UIParent, "SecureHandlerBaseTemplate,BackdropTemplate")
+  local f, fSecure = Make("Frame", "MageScrollsFrame", "SecureHandlerBaseTemplate")
   f:SetWidth(MINW); f:SetHeight(80); f:SetFrameStrata("HIGH"); f:SetClampedToScreen(true); f:EnableMouse(true)
-  f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
-  f:SetBackdropColor(PAL.bg[1], PAL.bg[2], PAL.bg[3], PAL.bg[4]); f:SetBackdropBorderColor(PAL.edge[1], PAL.edge[2], PAL.edge[3], 1)
+  Panel(f, PAL.bg, PAL.edge)
   f:Hide()
-  ui.f = f
 
   -- the button: a secure handler button; the snippet below is what opens and closes the list, in combat as well
-  local b = CreateFrame("Button", "MageScrollsButton", UIParent, "SecureHandlerClickTemplate,BackdropTemplate")
+  local b, bSecure = Make("Button", "MageScrollsButton", "SecureHandlerClickTemplate")
   b:SetSize(BTN, BTN); b:SetPoint("CENTER", UIParent, "CENTER", 0, -230)
   b:SetMovable(true); b:SetClampedToScreen(true); b:RegisterForDrag("LeftButton")
   b:RegisterForClicks("LeftButtonUp")
-  b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
-  b:SetBackdropColor(PAL.btnBg[1], PAL.btnBg[2], PAL.btnBg[3], 1)
-  b:SetBackdropBorderColor(PAL.edge[1], PAL.edge[2], PAL.edge[3], 1)
+  Panel(b, PAL.btnBg, PAL.edge)
   b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetPoint("TOPLEFT", 3, -3); b.icon:SetPoint("BOTTOMRIGHT", -3, 3)
   b.icon:SetTexture("Interface\\Icons\\INV_Scroll_03"); b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
   b.hl = b:CreateTexture(nil, "HIGHLIGHT"); b.hl:SetAllPoints(); b.hl:SetColorTexture(1, 1, 1, 0.16)
@@ -495,7 +535,6 @@ local function Build()
   end
   Piece("TOPLEFT", -3, 3, "TOPRIGHT", 3, 3, nil, 2); Piece("BOTTOMLEFT", -3, -3, "BOTTOMRIGHT", 3, -3, nil, 2)
   Piece("TOPLEFT", -3, 1, "BOTTOMLEFT", -3, -1, 2, nil); Piece("TOPRIGHT", 3, 1, "BOTTOMRIGHT", 3, -1, 2, nil)
-  ui.btn = b
 
   b:SetScript("OnDragStart", function(self)
     if IsShiftKeyDown() and not InCombatLockdown() then ui.moving = true; self:StartMoving() end
@@ -518,42 +557,61 @@ local function Build()
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-  -- the click: the game's own secure code shows or hides the list (so it works in combat)
-  b:SetFrameRef("menu", f)
-  b:SetAttribute("_onclick", [[
-    local m = self:GetFrameRef("menu")
-    if m:IsShown() then m:Hide() else m:Show() end
-  ]])
-  -- safety net, out of combat only: should the game's toggle ever not happen, the click still opens or closes the list
+  -- the click, part 1 (made first, so it is there whatever happens to part 2): out of combat the addon opens or closes the list
+  -- itself, unless the game's own toggle (part 2) already did
   b:SetScript("PreClick", function() ui.wasOpen = f:IsShown() end)
   b:SetScript("PostClick", function()
     if not InCombatLockdown() and f:IsShown() == ui.wasOpen then f:SetShown(not ui.wasOpen) end
   end)
-  f:HookScript("OnShow", function() for _, t in ipairs(b.ring) do t:SetAlpha(1) end end)
-  f:HookScript("OnHide", function() for _, t in ipairs(b.ring) do t:SetAlpha(0) end end)
-  CloseOnEscape(f)
-
-  -- the list's own texts
-  f.title = Text(f, 14, "LEFT"); f.title:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -10); f.title:SetText("Mage Scrolls")
-  f.title:SetTextColor(PAL.title[1], PAL.title[2], PAL.title[3])
-  if PAL.miami and T then f.title:SetShadowColor(T.pink[1], T.pink[2], T.pink[3], 1); f.title:SetShadowOffset(2, -2) end
-  f.sep = f:CreateTexture(nil, "BORDER"); f.sep:SetColorTexture(PAL.line[1], PAL.line[2], PAL.line[3], 0.55)
-  f.sep:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -(HEAD - 8)); f.sep:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -(HEAD - 8)); f.sep:SetHeight(1)
-  if PAL.miami then                                          -- thin cyan line along the top edge, like the other Miami windows
-    f.top = f:CreateTexture(nil, "BORDER"); f.top:SetColorTexture(PAL.line[1], PAL.line[2], PAL.line[3], 0.9)
-    f.top:SetPoint("TOPLEFT", 2, -2); f.top:SetPoint("TOPRIGHT", -2, -2); f.top:SetHeight(1)
+  -- part 2: the game's own secure code shows or hides the list (this is what works in combat)
+  local snippet = Step("click (frame link)", function() ui.link = LinkMenu(b, f) end)
+  if snippet then
+    snippet = Step("click (snippet)", function()
+      b:SetAttribute("_onclick", [[
+        local m = self:GetFrameRef("menu")
+        if m:IsShown() then m:Hide() else m:Show() end
+      ]])
+    end)
   end
-  f.empty = Text(f, 11, "LEFT"); f.empty:SetWordWrap(true); f.empty:SetTextColor(1, 1, 1)
-  f.note = Text(f, 10, "LEFT"); f.note:SetWordWrap(true)
-  f.hint = Text(f, 10, "LEFT"); f.hint:SetWordWrap(true)
-  ui.hid = Text(f, 10, "LEFT"); ui.hid:SetWordWrap(true); f.hid = ui.hid
-  ui.meas = Text(f, 12, "LEFT"); ui.meas:SetAlpha(0); ui.meas:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
-  ui.secs.ready, ui.secs.cipher = MakeSection(), MakeSection()
-  for i = 1, MAX_ROWS do ui.rows[i] = MakeRow(i) end
+  Step("list (open mark)", function()
+    f:HookScript("OnShow", function() for _, t in ipairs(b.ring) do t:SetAlpha(1) end end)
+    f:HookScript("OnHide", function() for _, t in ipairs(b.ring) do t:SetAlpha(0) end end)
+  end)
+  Step("list (Escape key)", function() CloseOnEscape(f) end)
+
+  -- the list's own texts, the section heads and the rows
+  local made = Step("list (texts and rows)", function()
+    f.title = Text(f, 14, "LEFT"); f.title:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -10); f.title:SetText("Mage Scrolls")
+    f.title:SetTextColor(PAL.title[1], PAL.title[2], PAL.title[3])
+    if PAL.miami and T then f.title:SetShadowColor(T.pink[1], T.pink[2], T.pink[3], 1); f.title:SetShadowOffset(2, -2) end
+    f.sep = f:CreateTexture(nil, "BORDER"); f.sep:SetColorTexture(PAL.line[1], PAL.line[2], PAL.line[3], 0.55)
+    f.sep:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -(HEAD - 8)); f.sep:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -(HEAD - 8)); f.sep:SetHeight(1)
+    if PAL.miami then                                          -- thin cyan line along the top edge, like the other Miami windows
+      f.top = f:CreateTexture(nil, "BORDER"); f.top:SetColorTexture(PAL.line[1], PAL.line[2], PAL.line[3], 0.9)
+      f.top:SetPoint("TOPLEFT", 2, -2); f.top:SetPoint("TOPRIGHT", -2, -2); f.top:SetHeight(1)
+    end
+    f.empty = Text(f, 11, "LEFT"); f.empty:SetWordWrap(true); f.empty:SetTextColor(1, 1, 1)
+    f.note = Text(f, 10, "LEFT"); f.note:SetWordWrap(true)
+    f.hint = Text(f, 10, "LEFT"); f.hint:SetWordWrap(true)
+    ui.hid = Text(f, 10, "LEFT"); ui.hid:SetWordWrap(true); f.hid = ui.hid
+    ui.meas = Text(f, 12, "LEFT"); ui.meas:SetAlpha(0); ui.meas:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    ui.secs.ready, ui.secs.cipher = MakeSection(f), MakeSection(f)
+    for i = 1, MAX_ROWS do ui.rows[i] = MakeRow(f, i) end
+  end)
+  if not made then                                           -- without its texts and rows the list can not work: nothing is published
+    say("|cffff4040setup error:|r " .. table.concat(ui.problems, "  |  "))
+    return
+  end
+
+  ui.f, ui.btn = f, b                                         -- done: from here on the rest of the addon uses them
+  ui.secure = (fSecure and bSecure and snippet) and true or false
   SetHint(false)
   SetBadges(0, 0)
   ui.dirty = true
-  ApplyButton()
+  Step("button position", ApplyButton)
+  if #ui.problems > 0 then
+    say("|cffff9933setup:|r " .. table.concat(ui.problems, "  |  ") .. (ui.secure and "" or "   (the button and the list work out of combat only)"))
+  end
 end
 
 local function Refresh()
@@ -1112,7 +1170,9 @@ SlashCmdList.MAGESCROLLS = function(msg)
       return p and (explicit and "protected" or "protected (implicit)") or "NOT protected"
     end
     say(("button: %s   list: %s   click snippet: %s   rows: %d   in a fight: %s"):format(Prot(ui.btn), Prot(ui.f),
-        ui.btn and ui.btn.GetAttribute and ui.btn:GetAttribute("_onclick") and "set" or "missing", #ui.rows, InCombatLockdown() and "yes" or "no"))
+        ui.btn and ui.btn.GetAttribute and ui.btn:GetAttribute("_onclick") and ("set (frame link by " .. tostring(ui.link) .. ")") or "missing", #ui.rows, InCombatLockdown() and "yes" or "no"))
+    for _, problem in ipairs(ui.problems) do say("|cffff9933setup:|r " .. problem) end        -- (what the game refused when the button was made)
+    if not ui.f then say("|cffff4040the button and the list were not built (see the setup message at login).|r") end
     ReadWeapon()
     say("bags: " .. table.concat(BagList(), ",") .. "   bank: " .. table.concat(BankBagList(), ","))
     say(("main hand: id=%s subclass=%s name=%s"):format(tostring(equipped.id), tostring(equipped.sub), tostring(equipped.name)))

@@ -78,6 +78,14 @@ for style in ('miami', 'plain'):
     check(tag + ': the button knows the list and has a click snippet',
           sim.run("return MageScrollsButton._refs.menu == MageScrollsFrame and MageScrollsButton._attr._onclick:find('GetFrameRef', 1, true) ~= nil") is True)
     check(tag + ': nothing was refused or broken while setting up', not hard(sim) and not errs(sim), (viol(sim), errs(sim)))
+    check(tag + ': the secure frames are made from the secure template ALONE (a second template can take its setup away: this broke v2.14.0)',
+          sim.run("return MageScrollsButton._template == 'SecureHandlerClickTemplate' and MageScrollsFrame._template == 'SecureHandlerBaseTemplate'") is True,
+          sim.run("return tostring(MageScrollsButton._template) .. ' / ' .. tostring(MageScrollsFrame._template)"))
+    check(tag + ': no secure handler frame of the addon is made from several templates',
+          sim.run("local n = 0; for _, g in ipairs(ALL) do if g._handler and g._template and g._template:find(',') then n = n + 1 end end return n") == 0)
+    check(tag + ': the link to the list is made with the frame\'s own method, and nothing is reported', not any('setup' in l for l in chat(sim)), chat(sim))
+    check(tag + ': the button and the list are drawn with textures: background and four border strips each',
+          sim.run("return #MageScrollsButton.panelEdge == 4 and #MageScrollsFrame.panelEdge == 4 and MageScrollsButton.panelBg ~= nil and MageScrollsFrame.panelBg ~= nil") is True)
     check(tag + ': five rows in the list, ready ones first', names(sim) == ['Scroll of Cat Familiar', 'Scroll of Greater Cryoblast', 'Scroll of Liminal Passage', 'Scroll: WYND RAVE', 'Scroll: KEEP CLEF FOCI'], names(sim))
     check(tag + ': counts on the button: 16 ready, 3 to decipher', (view(sim)['ready'], view(sim)['cipher']) == ('16', '3'), (view(sim)['ready'], view(sim)['cipher']))
     c = chips(sim)
@@ -345,6 +353,71 @@ check('saved variables hold no names of characters or realms', sim.run("local s 
 extra = "for i = 1, 18 do ITEM(7000 + i, 'Scroll of Test ' .. string.char(64 + i), { 'Classes: Mage' }); PUT(1, i, 7000 + i, 1) end"
 sim = build(extra=extra)
 check('more than 14 kinds: 14 rows', len(view(sim)['rows']) == 14, len(view(sim)['rows']))
+
+# ================================================================================================= F. setup steps the game refuses
+# In the real game one of the setup steps of the button failed (the list was left without its texts, the button without its click) and
+# switching the addon on or off gave "attempt to index field 'note' (a nil value)". Each step is now isolated: whatever the game
+# refuses, the rest of the setup happens, the click still works out of combat, nothing throws, and the problem is shown once.
+FAULTS = {
+    'frame link (method missing, the game function exists)': ("getmetatable(UIParent).SetFrameRef = function() error('attempt to call method SetFrameRef (a nil value)', 2) end", None, True),
+    'frame link (method fails, the game function works)': ("getmetatable(UIParent).SetFrameRef = function() error('boom') end", None, True),
+    'frame link (method and function fail)': ("getmetatable(UIParent).SetFrameRef = function() error('boom') end; SecureHandlerSetFrameRef = function() error('bang') end", 'click (frame link)', False),
+    'frame link (method missing, no function)': ("getmetatable(UIParent).SetFrameRef = function() error('attempt to call method SetFrameRef (a nil value)', 2) end; SecureHandlerSetFrameRef = nil", 'click (frame link)', False),
+    'click snippet (SetAttribute of _onclick fails)': ("local F = getmetatable(UIParent); local o = F.SetAttribute; F.SetAttribute = function(self, k, v) if k == '_onclick' then error('no snippet') end return o(self, k, v) end", 'click (snippet)', False),
+    'open mark and Escape (HookScript fails on the list)': ("local F = getmetatable(UIParent); local o = F.HookScript; F.HookScript = function(self, ...) if self._name == 'MageScrollsFrame' then error('no hook') end return o(self, ...) end", 'list (open mark)', False),
+    'Escape key (SetPropagateKeyboardInput fails)': ("getmetatable(UIParent).SetPropagateKeyboardInput = function() error('no keys') end", 'list (Escape key)', False),
+    'secure frames refused (a plain list and button are made)': ("local o = CreateFrame; CreateFrame = function(kind, name, parent, template) if template and template:find('SecureHandler') then error('not allowed') end return o(kind, name, parent, template) end", 'MageScrollsFrame', False),
+}
+def chat(sim):
+    return [str(v) for v in (list(sim.run("return CHAT").values()) if sim.run("return CHAT") else [])]
+for label, (inject, step, fully) in FAULTS.items():
+    try:
+        sim = build(login=False, extra=inject)
+        sim.run("CHAT = {}; FIRE('PLAYER_LOGIN'); TICK()")
+        crashed = None
+    except Exception as e:
+        crashed = str(e).split('\n')[0]
+    check('[%s] logging in throws nothing' % label, crashed is None, crashed)
+    if crashed:
+        continue
+    lines = [l for l in chat(sim) if 'setup' in l]
+    if fully:
+        check('[%s] ... nothing to report, the game toggle is set' % label, not lines and 'click snippet: set' in (lambda: (sim.run("CHAT = {}; SlashCmdList.MAGESCROLLS('debug')"), ' '.join(chat(sim)))[1])(), lines)
+    else:
+        check('[%s] ... the problem is shown once, naming the step' % label, len(lines) == 1 and step in lines[0], lines)
+    sim.run("FIRE('BAG_UPDATE_DELAYED'); TICK()")
+    sim.run("SCLICK(MageScrollsButton)")
+    check('[%s] a click opens the list (out of combat)' % label, view(sim)['list'] is True and len(view(sim)['rows']) == 5, view(sim)['list'])
+    sim.run("SCLICK(MageScrollsButton)")
+    check('[%s] ... and the next click closes it' % label, view(sim)['list'] is False)
+    # the switch of the menu, as the suite page does it: off, on, no complaint
+    sim.run("CHAT = {}")
+    ok1 = sim.run("return MageSuite.SetSwitch('MageScrolls', false)")
+    off = (view(sim)['btn'], view(sim)['list'])
+    ok2 = sim.run("return MageSuite.SetSwitch('MageScrolls', true)")
+    sim.run("TICK()")
+    complaints = [l for l in chat(sim) if 'could not be switched' in l]
+    check('[%s] the menu switch: off hides the button, on brings it back, no error' % label, ok1 is True and ok2 is True and off == (False, False) and view(sim)['btn'] is True and not complaints, (ok1, ok2, off, view(sim)['btn'], complaints))
+    sim.run("SCLICK(MageScrollsButton)")
+    check('[%s] ... and the click works after switching on' % label, view(sim)['list'] is True)
+    sim.run("SCLICK(MageScrollsButton)")
+    # in a fight: nothing the game would refuse, whatever the setup was
+    sim.run("SECURE_RESET(); IN_COMBAT = true; FIRE('PLAYER_REGEN_DISABLED'); SCLICK(MageScrollsButton); FIRE('BAG_UPDATE_DELAYED'); TICK()")
+    check('[%s] in a fight: no call the game would refuse' % label, not hard(sim), hard(sim))
+    if fully:
+        check('[%s] in a fight: the game toggle opens the list' % label, view(sim)['list'] is True, view(sim)['list'])
+    sim.run("IN_COMBAT = false; FIRE('PLAYER_REGEN_ENABLED'); TICK()")
+    if not fully:
+        sim.run("CHAT = {}; SlashCmdList.MAGESCROLLS('debug')")
+        dbg = ' '.join(chat(sim))
+        check('[%s] /scrolls debug names the problem' % label, step in dbg, dbg[:200])
+
+# the list is only published when it is whole: a setup that fails in its texts leaves nothing half-built to trip over
+sim = build(login=False, extra="local o = getmetatable(UIParent).CreateFontString; getmetatable(UIParent).CreateFontString = function(self, ...) if self._name == 'MageScrollsFrame' then error('no text') end return o(self, ...) end")
+sim.run("CHAT = {}; FIRE('PLAYER_LOGIN'); TICK()")
+check('texts of the list fail: one "setup error" line, and nothing throws', len([l for l in chat(sim) if 'setup error' in l]) == 1, chat(sim))
+sim.run("FIRE('BAG_UPDATE_DELAYED'); TICK(); MageSuite.SetSwitch('MageScrolls', false); MageSuite.SetSwitch('MageScrolls', true); TICK(); SlashCmdList.MAGESCROLLS('scan'); SlashCmdList.MAGESCROLLS('')")
+check('... bag changes, the menu switch and the slash commands still throw nothing', True)
 
 miss = sim.missing()
 check('no unknown widget methods', not miss, miss)

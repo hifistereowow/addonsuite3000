@@ -8,6 +8,7 @@
     written to VIOLATIONS ("SetShown MageScrollsFrame").
   * a stricter rule of ours: in combat, no layout call (anchor, size, show / hide) on any part of a secure frame, texts and colours only.
     Those calls are written to VIOLATIONS too ("note SetPoint ...") but go through.
+  * a secure handler frame made from SEVERAL templates has none of the secure handler methods (SetFrameRef ...), see CreateFrame below
   * a click on a SecureHandlerClickTemplate button runs its "_onclick" snippet in a restricted environment: the snippet sees only handles
     of protected frames (GetFrameRef answers nothing for another frame) and may call Show / Hide / IsShown on them.
   * SCLICK(frame, button) is a click with the mouse: nothing happens when the frame is hidden or sits under a hidden frame. A secure
@@ -32,6 +33,14 @@ function CreateFrame(kind, name, parent, template)
   f._template = template
   if template and template:find("Secure") then f._prot = true end
   if template and template:find("SecureHandler") then f._handler = true end
+  -- the game adds the methods of a secure handler (Execute, SetFrameRef, WrapScript, UnwrapScript) in the OnLoad script of the base template.
+  -- A frame made from that template AND another one (CreateFrame(..., "SecureHandlerClickTemplate,BackdropTemplate")) may get another OnLoad
+  -- instead, and then has none of them. (The game's own function SecureHandlerSetFrameRef still works.)
+  if template and template:find("SecureHandler") and template:find(",") then
+    for _, m in ipairs({ "Execute", "SetFrameRef", "WrapScript", "UnwrapScript" }) do
+      f[m] = function() error("attempt to call method '" .. m .. "' (a nil value)", 2) end
+    end
+  end
   return f
 end
 
@@ -134,7 +143,12 @@ function Frame:Click(button, down)
     for _, h in ipairs(self._hooks.PostClick or {}) do h(self, button, down) end
     return
   end
-  return origClick(self, button)
+  -- every other button: the game runs PreClick, then OnClick, then PostClick for a click with the mouse
+  if self._scripts.PreClick then self._scripts.PreClick(self, button, down) end
+  local r = origClick(self, button)
+  if self._scripts.PostClick then self._scripts.PostClick(self, button, down) end
+  for _, h in ipairs(self._hooks.PostClick or {}) do h(self, button, down) end
+  return r
 end
 
 -- a click with the mouse
@@ -154,6 +168,11 @@ function SCLICK(frame, button)
   return true
 end
 function SECURE_RESET() VIOLATIONS = {}; RAN = {}; SNIPPET_ERRORS = {}; SNIPPET_RUNS = 0 end
+-- the game's own function behind the frames' SetFrameRef method (there when a frame lacks the method)
+function SecureHandlerSetFrameRef(frame, lbl, ref)
+  if IN_COMBAT and not SECURE_NOW and isProtected(frame) then VIOLATIONS[#VIOLATIONS + 1] = "SecureHandlerSetFrameRef " .. label(frame) return end
+  frame._refs = frame._refs or {}; frame._refs[lbl] = ref
+end
 '''
 
 
