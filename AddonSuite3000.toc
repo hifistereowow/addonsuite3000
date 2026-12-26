@@ -1,5 +1,7 @@
 ## Interface: 16001
 ## Title: Addon Suite 3000 (bundle info)
 ## Notes: Version and license information for the Addon Suite 3000 bundle. It loads nothing. The addons are the folders next to this one.
-## Version: 2.11.0
+## Version: 2.12.0
+## Group: MageSuite
+## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## LoadOnDemand: 1

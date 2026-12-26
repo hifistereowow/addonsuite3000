@@ -78,6 +78,10 @@ Not part of the game addon (the CurseForge package ignores this folder).
   `tests_gems.py` runs the real addon in it: the gem at every mana from 0 to 4000 (boundaries included), the lines, colours and numbers, no answer from the game,
   no curve calculation, both call forms, combat, a click, the switch, bags, a level-up, the tooltip, `/mg debug` and 600 random steps. `gems_preview.py`
   draws the button at different amounts of mana.
+* `tests_toc.py`: the lines of the .toc files that decide how the game's AddOn list shows the suite. Addon Suite 3000 has the category "User Interface" and its ten
+  translations and no group; every other addon (and the bundle info .toc) has only the group line naming the suite, no category and no required dependency;
+  every .toc has one built-in icon that matches the addon's icon in the suite window. It also loads `release.py` and checks that stamping twice changes nothing,
+  that an old .toc gets the lines back, that hand-made lines are replaced and that nine kinds of wrong lines stop the build.
 * `mc_sim.py`: a make-believe game world for Camera Distance: a virtual clock with ordered timers, the camera settings (with limits, refusals and a
   game that changes them), a camera that moves toward its target at the zoom speed and counts a zoom call from where it is heading, the mouse wheel,
   the AFK turn, the situation flags (combat, mount, swimming, indoors, rested, taxi, vehicle, casting, NPC windows, instance types) and the

@@ -2,6 +2,8 @@
 ## Title: Mage Scrolls
 ## Notes: A scroll button that lists the mage scrolls in your bags (click to use) and the undeciphered ones (click to decipher with Comprehend Scroll).
 ## Version: 1.10.0
+## Group: MageSuite
+## IconTexture: Interface\Icons\INV_Scroll_03
 ## OptionalDeps: MageSuite
 ## SavedVariables: MageScrollsDB
 MageScrolls.lua

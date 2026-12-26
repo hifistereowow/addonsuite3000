@@ -555,7 +555,7 @@ b = x.find('Binding')
 ok &= check('files: Bindings.xml is valid, calls the toggle, and the names exist',
             b is not None and b.get('name') == 'MAGELIBRARY_TOGGLE' and 'MageLibrary_Toggle()' in (b.text or '') and
             sim.run("return BINDING_HEADER_MAGELIBRARY ~= nil and BINDING_NAME_MAGELIBRARY_TOGGLE ~= nil") is True)
-toc = open(ROOT + '/MageLibrary/MageLibrary.toc').read()
+toc = open(ROOT + '/MageLibrary/MageLibrary.toc', encoding='utf-8').read()
 ok &= check('files: toc: interface 16001, saved variable, the two Lua files in order, Bindings.xml not listed',
             '## Interface: 16001' in toc and '## SavedVariables: MageLibraryDB' in toc and toc.index('MageLibraryData.lua') < toc.index('MageLibrary.lua') and 'Bindings.xml' not in toc)
 for tga in ('ml_case.tga', 'ml_books.tga', 'ml_halo.tga'):

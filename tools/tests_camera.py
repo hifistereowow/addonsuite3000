@@ -637,7 +637,7 @@ def strings(sim):
 s = ' '.join(strings(sim))
 check('the saved data holds no character or realm name', 'Testchar' not in s and 'Testrealm' not in s and 'Player' not in s, s[:200])
 # the files
-toc = open(ROOT + '/MageCamera/MageCamera.toc').read()
+toc = open(ROOT + '/MageCamera/MageCamera.toc', encoding='utf-8').read()
 check('toc: interface, no author line, saved variable, optional suite', '## Interface: 16001' in toc and 'Author' not in toc and '## SavedVariables: MageCameraDB' in toc and '## OptionalDeps: MageSuite' in toc and 'Bindings.xml' not in toc)
 src = open(ROOT + '/MageCamera/MageCamera.lua').read() + open(ROOT + '/MageCamera/MageCameraUI.lua').read()
 check('no hooks and no writes into the game\'s own tables', 'hooksecurefunc' not in src and ':HookScript' not in src and 'securecall' not in src)

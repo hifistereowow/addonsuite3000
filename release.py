@@ -4,7 +4,7 @@
   python3 release.py status                 show the bundle and addon versions
   python3 release.py set <Addon> <ver>      change one addon version
   python3 release.py bundle <ver> [date]    change the bundle version
-  python3 release.py build                  stamp the .toc files, check the changelog, build both zips
+  python3 release.py build                  stamp the .toc files (versions and the AddOn list lines), check the changelog, build both zips
 """
 import json, re, sys, os, zipfile, datetime, glob
 
@@ -22,6 +22,47 @@ def repo_dev():
         out += sorted(glob.glob(os.path.join(ROOT, pat)))
     return [os.path.relpath(p, ROOT).replace(os.sep, "/") for p in out]
 
+# ---- where the game's AddOn list shows the suite ---------------------------------------------------------------
+# "## Category:" files an addon under a header of the list. "## Group: <folder of the main addon>" lists it indented below
+# that main addon, in the main addon's category (the game takes either a category or a group on one addon, not both, and
+# groups cannot sit inside groups). So the main addon has the category and every other addon only the group line. The
+# category is written the way other addons write it, in every language the game has, so the suite lands under their header.
+MAIN = "MageSuite"                              # listed as "Addon Suite 3000"; every other addon is listed below it
+CATEGORY = [("", "User Interface"), ("deDE", "Benutzerinterface"), ("esES", "Interfaz de usuario"), ("esMX", "Interfaz de usuario"),
+            ("frFR", "Interface utilisateur"), ("itIT", "Interfaccia utente"), ("koKR", "사용자 인터페이스"), ("ptBR", "Interface do usuário"),
+            ("ruRU", "Интерфейс пользователя"), ("zhCN", "用户界面"), ("zhTW", "使用者介面")]
+ICONS = {                                       # the icon next to the name in the list: the one the addon already has in the suite window
+    "AddonSuite3000": "INV_Misc_Gear_01", "MageSuite": "INV_Misc_Gear_01", "MageScrolls": "INV_Scroll_03", "MageGems": "INV_Misc_Gem_Variety_02",
+    "MageIntel": "Spell_Holy_MagicalSentry", "MageWand": "INV_Wand_07", "MageSheepFocus": "Spell_Nature_Polymorph",
+    "MageTrade": "INV_Misc_Food_73CinnamonRoll", "MageLibrary": "INV_Misc_Book_09", "MageReagents": "INV_Misc_Dust_02",
+    "MagePortals": "Spell_Arcane_PortalStormWind", "DungeonUpgrades": "INV_Misc_Spyglass_03", "MageCamera": "INV_Misc_Eye_01"}
+LISTING = re.compile(r"^## (?:Category(?:-[A-Za-z]+)?|Group|IconTexture):.*\n?", re.M)
+
+def toc_path(a):
+    return os.path.join(ROOT, a + ".toc") if a == "AddonSuite3000" else os.path.join(ROOT, a, a + ".toc")
+
+def listing(a):
+    """the .toc lines that decide where the AddOn list shows addon a, and with which icon"""
+    if a not in ICONS: sys.exit("release.py: no list icon for %s (add it to ICONS)" % a)
+    if a == MAIN: out = ["## Category%s: %s" % ("-" + loc if loc else "", name) for loc, name in CATEGORY]   # (the plain one first: later lines overwrite earlier ones)
+    else: out = ["## Group: " + MAIN]
+    out.append("## IconTexture: Interface\\Icons\\" + ICONS[a])
+    return out
+
+def put_listing(t, a):
+    """t with its AddOn list lines (re)written right after the version lines"""
+    lines = LISTING.sub("", t).split("\n")
+    last = max(i for i, l in enumerate(lines) if re.match(r"## (Version|X-Bundle-Version):", l))
+    lines[last + 1:last + 1] = listing(a)
+    return "\n".join(lines)
+
+def check_listing(v):
+    if MAIN not in v["addons"]: sys.exit("the main addon %s is not in versions.json" % MAIN)
+    for a in ["AddonSuite3000"] + list(v["addons"]):
+        have = [l.rstrip("\r\n") for l in open(toc_path(a), encoding="utf-8") if LISTING.match(l)]
+        if have != listing(a): sys.exit("%s.toc: the AddOn list lines are not the ones release.py writes" % a)
+    if any(l.startswith("## Group:") for l in open(toc_path(MAIN), encoding="utf-8")): sys.exit("%s is the main addon and cannot be in a group" % MAIN)
+
 def load(): return json.load(open(VF))
 def save(v): json.dump(v, open(VF, "w"), indent=2); open(VF, "a").write("\n")
 
@@ -29,7 +70,8 @@ def stamp(v):
     # the repo root needs its own .toc: the CurseForge packager looks for <package-as>/<package-as>.toc
     p = os.path.join(ROOT, "AddonSuite3000.toc")
     t = open(p, encoding="utf-8").read()
-    open(p, "w", encoding="utf-8", newline="\n").write(re.sub(r"^## Version:.*$", "## Version: " + v["bundle"], t, flags=re.M))
+    t = re.sub(r"^## Version:.*$", "## Version: " + v["bundle"], t, flags=re.M)
+    open(p, "w", encoding="utf-8", newline="\n").write(put_listing(t, "AddonSuite3000"))
     for a, ver in v["addons"].items():
         p = os.path.join(ROOT, a, a + ".toc")
         t = open(p, encoding="utf-8").read()
@@ -37,7 +79,7 @@ def stamp(v):
         if a == "MageSuite":
             if "## X-Bundle-Version:" in t: t = re.sub(r"^## X-Bundle-Version:.*$", "## X-Bundle-Version: " + v["bundle"], t, flags=re.M)
             else: t = t.replace("## Version: " + ver, "## Version: %s\n## X-Bundle-Version: %s" % (ver, v["bundle"]))
-        open(p, "w", encoding="utf-8", newline="\n").write(t)
+        open(p, "w", encoding="utf-8", newline="\n").write(put_listing(t, a))
 
 def check(v):
     ch = open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read()
@@ -47,6 +89,7 @@ def check(v):
         t = open(os.path.join(ROOT, a, a + ".toc"), encoding="utf-8").read()
         m = re.search(r"^## Version:\s*(\S+)", t, re.M)
         if not m or m.group(1) != ver: sys.exit("%s.toc version mismatch" % a)
+    check_listing(v)
     # the old Author line must never come back, and no private data in any shipped file
     bad = re.compile(r"(## Author:|proton\.me|C:\\Users|@users\.noreply|api[_-]?key|password\s*=|token\s*=\s*['\"])", re.I)
     for a in v["addons"]:

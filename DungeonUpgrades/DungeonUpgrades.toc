@@ -2,6 +2,8 @@
 ## Title: Dungeon Upgrades
 ## Notes: Finds the best gear upgrades in WoW Forever's dungeons for your character and ranks dungeons/items by how easy they are to get. Type /du
 ## Version: 3.8.0
+## Group: MageSuite
+## IconTexture: Interface\Icons\INV_Misc_Spyglass_03
 ## OptionalDeps: MageSuite
 ## SavedVariables: DungeonUpgradesDB
 DungeonUpgradesData.lua

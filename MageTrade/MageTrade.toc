@@ -2,6 +2,8 @@
 ## Title: Mage Trade
 ## Notes: Conjured water and food buttons next to the trade window. One click puts a stack into the trade.
 ## Version: 1.1.3
+## Group: MageSuite
+## IconTexture: Interface\Icons\INV_Misc_Food_73CinnamonRoll
 ## OptionalDeps: MageSuite
 ## SavedVariables: MageTradeDB
 MageTrade.lua

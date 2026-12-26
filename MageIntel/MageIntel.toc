@@ -2,6 +2,8 @@
 ## Title: Mage Intel
 ## Notes: Tracks Arcane Intellect / Brilliance on your group, skips classes that do not use mana, and tells you when to rebuff.
 ## Version: 1.8.0
+## Group: MageSuite
+## IconTexture: Interface\Icons\Spell_Holy_MagicalSentry
 ## OptionalDeps: MageSuite
 ## SavedVariables: MageIntelDB
 MageIntel.lua
