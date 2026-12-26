@@ -4,7 +4,10 @@
     (a frame's alpha, a text, a status bar). A test that touches one the wrong way gets a Lua error, like the game would give.
   * UnitPowerPercent(unit, power, false, curve) evaluates the curve at the real mana share and answers with a hidden number.
   * C_Spell.IsSpellUsable answers per spell: plain, hidden, nothing at all, or "blocked" (usable = false for another reason).
-  * the secure button: every protected call on it during combat is written to VIOLATIONS.
+  * the secure button: every protected call on it during combat is written to VIOLATIONS. The same goes for every layout call (anchors, size,
+    show / hide) on a part of its card: the card is laid out out of combat only.
+  * the game may not take a hidden number as the alpha of a frame (ALPHA_IGNORES_SECRET / ALPHA_ERRORS_ON_SECRET): then the card has to
+    manage without the game's fades.
 
     from gems_sim import build, view
     sim = build()                      # logged in, 2000 / 4000 mana, Ruby / Citrine / Jade / Agate missing
@@ -47,9 +50,37 @@ local Frame = getmetatable(UIParent)
 local Region = getmetatable(Frame).__index
 local FS = getmetatable(UIParent:CreateFontString(nil, "OVERLAY"))
 local function plainStrip(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+ALPHA_IGNORES_SECRET = false      -- true: the game takes no hidden value as an alpha (the alpha stays what it was)
+ALPHA_ERRORS_ON_SECRET = false    -- true: SetAlpha refuses a hidden value with an error
 function Region:SetAlpha(a)
-  if SECRETS[a] then self._alpha = SECRETS[a].v; self._alphaHidden = true else self._alpha = a; self._alphaHidden = nil end
+  if SECRETS[a] then
+    if ALPHA_ERRORS_ON_SECRET then error("SetAlpha: a secret value is not accepted here", 2) end
+    if ALPHA_IGNORES_SECRET then return end
+    self._alpha = SECRETS[a].v; self._alphaHidden = true
+  else self._alpha = a; self._alphaHidden = nil end
 end
+function Region:GetAlpha() if self._alphaHidden then return SECRET(self._alpha) end return self._alpha or 1 end
+-- a status bar draws its fill (a texture as wide as the share it holds); a test or the preview can see it
+function Frame:SetStatusBarTexture(t)
+  self._sbTex = t
+  if not self._fill then
+    local f = self:CreateTexture(nil, "ARTWORK")
+    f:SetPoint("TOPLEFT", self, "TOPLEFT", 0, 0); f:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", 0, 0)
+    f._w_ = function(me)
+      local bar = me._parent
+      local frac = ((bar._max or 0) > 0) and math.max(0, math.min(1, (bar._value or 0) / bar._max)) or 0
+      return frac * (bar._w or 0)
+    end
+    self._fill = f
+    local c = self._sbColor or { 1, 1, 1, 1 }
+    f:SetColorTexture(c[1], c[2], c[3], c[4])
+  end
+end
+function Frame:SetStatusBarColor(r, g, b, a)
+  self._sbColor = { r, g, b, a or 1 }
+  if self._fill then self._fill:SetColorTexture(r, g, b, a or 1) end
+end
+
 function FS:SetText(s)
   if SECRETS[s] then self._text = SECRETS[s].v; self._textHidden = true
   else self._text = (s == nil) and "" or tostring(s); self._textHidden = nil end
@@ -76,9 +107,13 @@ for _, name in ipairs({ "SetAttribute", "SetScale" }) do
   local orig = Frame[name]
   Frame[name] = function(self, ...) if IN_COMBAT and self._name == "MageGemsButton" then VIOLATIONS[#VIOLATIONS + 1] = name end return orig(self, ...) end
 end
-for _, name in ipairs({ "Show", "Hide", "SetShown", "SetPoint", "ClearAllPoints" }) do
+local function underButton(o) while o do if o._name == "MageGemsButton" then return true end o = o._parent end return false end
+for _, name in ipairs({ "Show", "Hide", "SetShown", "SetPoint", "ClearAllPoints", "SetSize", "SetWidth", "SetHeight" }) do
   local orig = Region[name]
-  Region[name] = function(self, ...) if IN_COMBAT and self._name == "MageGemsButton" then VIOLATIONS[#VIOLATIONS + 1] = name end return orig(self, ...) end
+  Region[name] = function(self, ...)
+    if IN_COMBAT and underButton(self) then VIOLATIONS[#VIOLATIONS + 1] = (self._name == "MageGemsButton") and name or (name .. " (card)") end
+    return orig(self, ...)
+  end
 end
 
 ---------------------------------------------------------------- curves
@@ -105,7 +140,9 @@ function Curve:Evaluate(x)
   end
 end
 CURVES_MADE = 0
-C_CurveUtil = { CreateCurve = function() CURVES_MADE = CURVES_MADE + 1; return setmetatable({ pts = {}, type = Enum.LuaCurveType.Linear }, Curve) end }
+ALLCURVES = {}
+C_CurveUtil = { CreateCurve = function() CURVES_MADE = CURVES_MADE + 1; local c = setmetatable({ pts = {}, type = Enum.LuaCurveType.Linear }, Curve); ALLCURVES[#ALLCURVES + 1] = c; return c end }
+function CURVE_MIN_POINTS() local m = 99; for _, c in ipairs(ALLCURVES) do m = math.min(m, #c.pts) end return m end
 CurveConstants = { ScaleTo100 = C_CurveUtil.CreateCurve() }
 CurveConstants.ScaleTo100:AddPoint(0, 0); CurveConstants.ScaleTo100:AddPoint(1, 100)
 CURVES_MADE = 0
@@ -163,22 +200,50 @@ function SETMANA(n, quiet)
 end
 
 -- what the button shows, as plain values
+local function barOf(b) for _, k in ipairs(b._kids) do if k.ticks then return k end end end
 function GEMVIEW()
   local b = MageGemsButton
+  local c, g = b.card, b.gates
   local function t(fs) return fs._text or "" end
-  local barf
-  for _, k in ipairs(b._kids) do if k.ticks then barf = k end end
+  local function al(f) return f._alpha or 1 end
+  local barf = barOf(b)
   local ticks = {}
   for _, tk in ipairs(barf and barf.ticks or {}) do
     if tk._shown ~= false then ticks[#ticks + 1] = { x = tk._points[1] and tk._points[1].x or -1, col = tk._color } end
   end
+  local allTick = barf and barf.allTick and barf.allTick._shown ~= false and (barf.allTick._points[1] and barf.allTick._points[1].x) or nil
+  local bl, bt, br, bb = nil, nil, nil, nil
+  if barf then bl, bt, br, bb = RECT(barf) end
   return {
-    barShown = barf and barf._shown ~= false, barValue = barf and barf._value, barMax = barf and barf._max, barText = barf and barf.text._text or "", ticks = ticks,
+    barShown = barf and barf._shown ~= false, barValue = barf and barf._value, barMax = barf and barf._max, barW = barf and barf._w or 0,
+    ticks = ticks, allTick = allTick,
     shown = b:IsShown(), type = b:GetAttribute("type"), spell = b:GetAttribute("spell"), icon = b.icon._file, desat = b.icon._desat or false,
-    border = b._bbc, count = t(b.count), need = t(b.need), needAlpha = b.need._alpha or 1, shade = b.shade._alpha or 0,
-    line1 = t(b.line1), line2 = t(b.line2), line3 = t(b.line3), line3Alpha = b.line3._alpha or 1, line3ok = t(b.line3ok), line3okAlpha = b.line3ok._alpha or 1,
-    line3w = b.line3.textW or 0, bgw = b.textbg._w or 0,
+    border = b._bbc, count = t(b.count),
+    title = t(c.title), pct = t(c.pct), l2 = t(c.l2), c2 = t(c.c2), l3 = t(c.l3), need = t(c.need), ok = t(c.ok), iconNeed = t(b.need),
+    c2col = c.c2._color, needCol = c.need._color, okCol = c.ok._color,
+    aNeed = al(g.need), aOk = al(g.ok), aIcon = al(g.icon), aShade = al(g.shade) * al(b.shade),
+    pulsing = b.pulse:IsPlaying(), ringCol = g.ring and #g.ring.pieces > 0 and g.ring.pieces[1]._color or nil,
   }
+end
+
+-- where every text of the card is (for the checks that nothing lies on anything else): only texts that have a text
+function GEMRECTS()
+  local b = MageGemsButton
+  local c = b.card
+  local out = { texts = {} }
+  local l, t, r, bt = RECT(c.bg); out.card = { l, t, r, bt }
+  l, t, r, bt = RECT(b); out.icon = { l, t, r, bt }
+  local barf = barOf(b)
+  if barf and barf._shown ~= false then l, t, r, bt = RECT(barf); if l then out.bar = { l, t, r, bt } end end
+  for _, k in ipairs({ "title", "pct", "l2", "c2", "l3", "need", "ok" }) do
+    local fs = c[k]
+    if (fs._text or "") ~= "" then
+      l, t, r, bt = RECT(fs)
+      out.texts[#out.texts + 1] = { name = k, l = l, t = t, r = r, b = bt }
+    end
+  end
+  if (b.need._text or "") ~= "" then l, t, r, bt = RECT(b.need); out.texts[#out.texts + 1] = { name = "iconNeed", l = l, t = t, r = r, b = bt, inIcon = true } end
+  return out
 end
 '''
 
@@ -196,6 +261,11 @@ def build(style='miami', saved='nil', world_extra=''):
 
 def view(sim):
     return tolua(sim.run("return GEMVIEW()"))
+
+
+def rects(sim):
+    """the card, the icon, the bar and every text that holds a text, as plain numbers"""
+    return tolua(sim.run("return GEMRECTS()"))
 
 
 def violations(sim):

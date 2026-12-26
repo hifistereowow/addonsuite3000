@@ -1,10 +1,11 @@
 -- MageGems: one button that conjures the best mana gem your mana can pay for.
 --  * The button follows your mana: it conjures the best gem you are missing that your mana pays for right now,
 --    and when your mana pays for none of them it waits on the cheapest one (and says how much is missing).
---  * Shows how many gems are missing and whether your mana is enough, for the next gem and for all of them.
+--  * A card next to the icon shows how many gems are missing, the gem the button casts (READY / NO MANA), the next better gem or all of
+--    them together (what is still needed, or OK), and a mana bar with a mark at the cost of every gem (and one in gold for all of them).
 --  * Hides itself when every gem you can conjure is in your bags, and comes back when one is missing.
 --  * Left click (or the keybind) casts. Shift+drag moves it.
--- Secure buttons can't be changed in combat, so everything that touches the button waits until combat ends.
+-- Secure buttons can't be changed in combat, so everything that touches the button (or the size of the card) waits until combat ends.
 -- The ON/OFF button on the addon's page (and /mg on|off): off = the button is hidden, its key does nothing and the bags are not scanned.
 --
 -- About the mana: in this game the player's current mana is a hidden ("secret") value for addons. It can be shown, but it can not be
@@ -12,8 +13,9 @@
 --   * the game's own answer "this spell needs more mana than you have" (C_Spell.IsSpellUsable): it decides which gem is conjured,
 --   * the maximum mana and the mana cost of each spell (plain numbers): they give the marks on the mana bar and the thresholds,
 --   * the game's own curve maths: the addon hands UnitPowerPercent a curve ("below this share of your mana: A, above it: B") and the
---     game answers with a hidden number that goes straight into a widget (a frame's alpha, a text). That is how "need 215 more mana"
---     and the green/grey states are drawn without the addon ever seeing the mana.
+--     game answers with a hidden number that goes straight into a widget (the alpha of a frame, a text). That is how "NEED 215"
+--     and the green/grey states are drawn without the addon ever seeing the mana. If the game does not apply such an answer to a frame,
+--     the card is drawn without it (plain labels and the marks on the bar).
 
 local _, class = UnitClass("player")
 if class ~= "MAGE" then return end
@@ -141,8 +143,8 @@ local function ReadyCurve(cost, max, below, above)
   if not (max and cost) then return nil end
   local t = (cost - 0.5) / max
   local pts
-  if cost <= 0 or t <= 0 then pts = { 0, above }
-  elseif t >= 1 then pts = { 0, below }
+  if cost <= 0 or t <= 0 then pts = { 0, above, 1, above }                  -- (every curve has two points at least: a curve with one is not known to work)
+  elseif t >= 1 then pts = { 0, below, 1, below }
   else pts = { 0, below, t, above } end
   return MakeCurve(("r%d:%d:%s:%s"):format(cost, max, below, above), pts, false)
 end
@@ -155,12 +157,21 @@ local function ShortCurve(cost, max)
   return MakeCurve(("n%d:%d"):format(cost, max), pts, true)
 end
 
--- the game's answer to the curve becomes the frame's alpha
+-- the game's answer to the curve becomes the alpha of a frame (the game fades frames). Before the hidden answer is set, the frame gets a
+-- plain marker alpha: if the marker is still there afterwards, the game ignored the hidden answer. That is remembered (engine.gateBroken):
+-- the card then does without the game's fades.
+local MARK = 0.4375
 local function Drive(frame, curve)
-  if not curve then return false end
+  if not curve or engine.gateBroken then return false end
   local ok, v = Ask(curve)
-  return ok and pcall(frame.SetAlpha, frame, v) or false
+  if not ok then return false end
+  pcall(frame.SetAlpha, frame, MARK)
+  if not pcall(frame.SetAlpha, frame, v) then engine.gateBroken = true; return false end
+  local readable, a = pcall(frame.GetAlpha, frame)
+  if readable and not IsSecret(a) and a == MARK then engine.gateBroken = true; return false end
+  return true
 end
+local function Usable() return EngineOK() and not engine.gateBroken end
 
 -- the game's answer to the curve is put into the text (fmt holds one number spot)
 local function Number(fs, fmt, curve)
@@ -172,9 +183,21 @@ local function Number(fs, fmt, curve)
   return made and pcall(fs.SetText, fs, text) or false
 end
 
----------------------------------------------------------------- the button
+---------------------------------------------------------------- the button and the card around it
+-- The button is the gem icon (46 x 46) and the only part that takes clicks. Around it and to its right a card is drawn:
+--     [icon]  title row    4 gems missing                          100%
+--             next gem     Ruby  1470 mana                         READY
+--             goal         All 4  4039 mana  OK                    NEED 215   (only the one that fits the mana shows)
+--     [ mana bar with a mark at the cost of every missing gem                                       ]
+-- Every text has a spot of its own: a label is anchored on the left, a chip on the right, and the card is made wide enough for the
+-- longest label plus the chips of its row, so two texts can never lie on top of each other (not even if the game showed both chips).
+-- Whatever the game fades in and out (the chips, the dark layer on the icon, the missing mana in the icon) sits in a frame of its own:
+-- the game fades frames.
+local ICON, TEXT_X, GAP, ROWH = 46, 60, 12, 14
+local FONT = STANDARD_TEXT_FONT
+
 local btn = CreateFrame("Button", "MageGemsButton", UIParent, "SecureActionButtonTemplate,BackdropTemplate")
-btn:SetSize(46, 46)
+btn:SetSize(ICON, ICON)
 btn:SetPoint("CENTER", UIParent, "CENTER", 0, -180)
 btn:RegisterForClicks("AnyUp", "AnyDown")
 btn:SetAttribute("type", "spell")
@@ -185,78 +208,97 @@ btn:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
 btn.icon = btn:CreateTexture(nil, "ARTWORK")
 btn.icon:SetPoint("TOPLEFT", 2, -2); btn.icon:SetPoint("BOTTOMRIGHT", -2, 2)
 btn.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-btn.shade = btn:CreateTexture(nil, "OVERLAY")            -- darkens the icon while the mana is short (when the game only tells us through the curve)
-btn.shade:SetPoint("TOPLEFT", 2, -2); btn.shade:SetPoint("BOTTOMRIGHT", -2, 2)
-btn.shade:SetColorTexture(0, 0, 0, 1); btn.shade:SetAlpha(0)
-btn.count = btn:CreateFontString(nil, "OVERLAY")
-btn.count:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE"); btn.count:SetPoint("TOPRIGHT", -3, -3)
-btn.need = btn:CreateFontString(nil, "OVERLAY")          -- missing mana, centred inside the icon
-btn.need:SetFont(STANDARD_TEXT_FONT, 16, "OUTLINE"); btn.need:SetPoint("CENTER", 0, 0)
+
+-- the card: a backdrop and four thin lines (drawn behind the icon; the card reaches 6 beyond it on the left and on top)
+local card = {}
+card.bg = btn:CreateTexture(nil, "BACKGROUND", nil, -8)
+card.bg:SetColorTexture(0.04, 0.04, 0.07, 0.94)
+for _, k in ipairs({ "top", "bottom", "left", "right" }) do
+  local t = btn:CreateTexture(nil, "BACKGROUND", nil, -7)
+  t:SetColorTexture(0.3, 0.36, 0.46, 1)
+  card[k] = t
+end
+
+-- frames for what changes with the mana. Levels are above the button's own, each one apart.
+local function Layer(level)
+  local f = CreateFrame("Frame", nil, btn)
+  f:SetAllPoints(btn)
+  f:SetFrameLevel(btn:GetFrameLevel() + level)
+  return f
+end
+local ring   = Layer(2)         -- the pulsing ring round the icon while a gem is missing
+local gShade = Layer(3)         -- the dark layer on the icon (the game fades it)
+local gIcon  = Layer(4)         -- the missing mana, in the icon
+local gNeed  = Layer(5)         -- the chip "NEED 215"
+local gOk    = Layer(6)         -- the chip "OK"
+local top    = Layer(8)         -- the count
+gShade:SetAlpha(0); gIcon:SetAlpha(1); gNeed:SetAlpha(0); gOk:SetAlpha(0)
+btn.gates = { ring = ring, shade = gShade, icon = gIcon, need = gNeed, ok = gOk }
+btn.card = card
+
+-- the ring: four thin pieces 1 away from the icon, tinted like the icon's border
+ring.pieces = {}
+local function Piece(a1, x1, y1, a2, x2, y2, w, h)
+  local t = ring:CreateTexture(nil, "OVERLAY")
+  t:SetColorTexture(1, 1, 1, 1)
+  t:SetPoint(a1, btn, a1, x1, y1); t:SetPoint(a2, btn, a2, x2, y2)
+  if w then t:SetWidth(w) end
+  if h then t:SetHeight(h) end
+  ring.pieces[#ring.pieces + 1] = t
+end
+Piece("TOPLEFT", -3, 3, "TOPRIGHT", 3, 3, nil, 2)
+Piece("BOTTOMLEFT", -3, -3, "BOTTOMRIGHT", 3, -3, nil, 2)
+Piece("TOPLEFT", -3, 1, "BOTTOMLEFT", -3, -1, 2, nil)
+Piece("TOPRIGHT", 3, 1, "BOTTOMRIGHT", 3, -1, 2, nil)
+local function RingColor(c)
+  for _, t in ipairs(ring.pieces) do t:SetColorTexture(c[1], c[2], c[3], 1) end
+end
+
+-- the dark layer and the missing mana inside the icon
+btn.shade = gShade:CreateTexture(nil, "OVERLAY")
+btn.shade:SetAllPoints(btn.icon); btn.shade:SetColorTexture(0, 0, 0, 1); btn.shade:SetAlpha(0.55)
+btn.need = gIcon:CreateFontString(nil, "OVERLAY")
+btn.need:SetFont(FONT, 16, "OUTLINE"); btn.need:SetPoint("CENTER", btn, "CENTER", 0, 0)
 btn.need:SetShadowOffset(1, -1); btn.need:SetShadowColor(0, 0, 0, 1)
-btn.line1 = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-btn.line1:SetPoint("TOP", btn, "BOTTOM", 0, -3)
-btn.line2 = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-btn.line2:SetPoint("TOP", btn.line1, "BOTTOM", 0, -1)
-btn.line3 = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-btn.line3:SetPoint("TOP", btn.line2, "BOTTOM", 0, -1)
-btn.line3ok = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")   -- same spot as line 3: the game fades one in and the other out
-btn.line3ok:SetPoint("TOP", btn.line2, "BOTTOM", 0, -1)
-btn.meas = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")      -- measures plain text; never shown
-btn.meas:SetPoint("TOP", btn.line2, "BOTTOM", 0, -1); btn.meas:SetAlpha(0)
--- solid backdrop behind the three text lines (sized to the visible text)
-btn.textbg = btn:CreateTexture(nil, "BACKGROUND")
-btn.textbg:SetColorTexture(0, 0, 0, 1)
-btn.textbg:SetPoint("TOP", btn.line1, "TOP", 0, 4)
 
--- A line's text is set with SetLine. A text that holds a hidden number can't be measured (its width is hidden too), so the width
--- comes from the same text with plain digits.
-local function SetLine(fs, text, fmt, curve, digits)
-  local shown = false
-  if fmt and curve then shown = Number(fs, fmt, curve) end
-  if shown then
-    btn.meas:SetText((fmt:gsub("%%%.0f", digits or "0000")))
-    fs.textW = btn.meas:GetStringWidth()
-  else
-    fs:SetText(text or "")
-    fs.textW = (text and text ~= "") and fs:GetStringWidth() or 0
-  end
-  return shown
+-- the count of missing gems, on a small dark plate in the icon's top right corner
+top.plate = top:CreateTexture(nil, "ARTWORK")
+top.plate:SetColorTexture(0, 0, 0, 0.7)
+top.plate:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -2, -2); top.plate:SetSize(16, 15)
+btn.count = top:CreateFontString(nil, "OVERLAY")
+btn.count:SetFont(FONT, 12, "OUTLINE"); btn.count:SetPoint("CENTER", top.plate, "CENTER", 0, 0)
+
+-- the texts of the card
+local function Text(parent, size, justify)
+  local fs = parent:CreateFontString(nil, "OVERLAY")
+  fs:SetFont(FONT, size, "")
+  fs:SetShadowOffset(1, -1); fs:SetShadowColor(0, 0, 0, 0.9)
+  fs:SetJustifyH(justify); fs:SetWordWrap(false)
+  return fs
+end
+card.title = Text(btn, 12, "LEFT")        -- "4 gems missing"
+card.pct   = Text(btn, 10, "RIGHT")       -- the mana in per cent (the game scales it)
+card.l2    = Text(btn, 11, "LEFT")        -- the gem the button casts and its cost
+card.c2    = Text(btn, 10, "RIGHT")       -- READY / NO MANA
+card.l3    = Text(btn, 11, "LEFT")        -- the next better gem, or all gems together
+card.need  = Text(gNeed, 10, "RIGHT")     -- NEED 215 (the number is the game's: hidden from the addon)
+card.ok    = Text(gOk, 10, "LEFT")        -- OK (right behind the label of the row)
+card.title:SetTextColor(1, 1, 1); card.pct:SetTextColor(0.55, 0.8, 0.95)
+card.meas = Text(btn, 11, "LEFT")         -- measures plain text; never shown
+card.meas:SetAlpha(0); card.meas:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+
+local function Wid(text, size)
+  card.meas:SetFont(FONT, size or 11, "")
+  card.meas:SetText(text or "")
+  local w = card.meas:GetStringWidth()
+  return type(w) == "number" and w or 0
 end
 
-local function FitBg()
-  local last, w = btn.line1, btn.line1:GetStringWidth()
-  for _, l in ipairs({ btn.line2, btn.line3 }) do
-    if (l.textW or 0) > 0 then last = l; w = math.max(w, l.textW) end
-  end
-  btn.textbg:ClearAllPoints()
-  btn.textbg:SetPoint("TOP", btn.line1, "TOP", 0, 4)
-  btn.textbg:SetPoint("BOTTOM", last, "BOTTOM", 0, -4)
-  btn.textbg:SetWidth(math.max(w, 46) + 14)
-end
-btn.FitBg = FitBg
-
--- Miami colours (applied once, when MageSuite's theme is available and enabled)
-local COL_OK, COL_BAD, COL_IDLE, COL_NEED = { 0.25, 1, 0.25 }, { 1, 0.25, 0.25 }, { 0.41, 0.8, 0.94 }, { 1, 0.25, 0.25 }
-local styled
-local function Style()
-  if styled then return end
-  local T = MageSuite and MageSuite.Theme
-  if not (T and T.Enabled()) then return end
-  styled = true
-  COL_OK, COL_BAD, COL_IDLE, COL_NEED = T.mint, T.pink, T.cyan, T.pink
-  btn.textbg:SetColorTexture(0.07, 0.01, 0.16, 1)
-  local top = btn:CreateTexture(nil, "BORDER"); top:SetColorTexture(T.pink[1], T.pink[2], T.pink[3], 1)
-  top:SetPoint("TOPLEFT", btn.textbg, "TOPLEFT"); top:SetPoint("TOPRIGHT", btn.textbg, "TOPRIGHT"); top:SetHeight(1)
-  local bot = btn:CreateTexture(nil, "BORDER"); bot:SetColorTexture(T.cyan[1], T.cyan[2], T.cyan[3], 1)
-  bot:SetPoint("BOTTOMLEFT", btn.textbg, "BOTTOMLEFT"); bot:SetPoint("BOTTOMRIGHT", btn.textbg, "BOTTOMRIGHT"); bot:SetHeight(1)
-  btn.need:SetShadowColor(T.pink[1], T.pink[2], T.pink[3], 1)
-end
-
--- gentle pulse while a gem is missing
-btn.pulse = btn:CreateAnimationGroup(); btn.pulse:SetLooping("BOUNCE")
+-- gentle pulse of the ring while a gem is missing
+btn.pulse = ring:CreateAnimationGroup(); btn.pulse:SetLooping("BOUNCE")
 do
   local a = btn.pulse:CreateAnimation("Alpha")
-  if a.SetFromAlpha then a:SetFromAlpha(1); a:SetToAlpha(0.65) elseif a.SetChange then a:SetChange(-0.35) end
+  if a.SetFromAlpha then a:SetFromAlpha(1); a:SetToAlpha(0.2) elseif a.SetChange then a:SetChange(-0.8) end
   a:SetDuration(0.9); a:SetSmoothing("IN_OUT")
 end
 
@@ -269,6 +311,23 @@ btn:SetScript("OnDragStop", function(self)
   MageGemsDB.pos = { p, rp, x, y }
 end)
 
+-- colours (Miami colours are applied once, when MageSuite's theme is available and enabled)
+local COL_OK, COL_BAD, COL_IDLE, COL_NEED, COL_WARN = { 0.25, 1, 0.25 }, { 1, 0.25, 0.25 }, { 0.41, 0.8, 0.94 }, { 1, 0.25, 0.25 }, { 1, 0.7, 0.2 }
+local GREY, AMBER, WHITE = "|cffaab4c8", "|cffffb333", "|cffffffff"
+local styled
+local function Style()
+  if styled then return end
+  local T = MageSuite and MageSuite.Theme
+  if not (T and T.Enabled()) then return end
+  styled = true
+  COL_OK, COL_BAD, COL_IDLE, COL_NEED = T.mint, T.pink, T.cyan, T.pink
+  card.bg:SetColorTexture(0.07, 0.01, 0.16, 0.95)
+  card.top:SetColorTexture(T.pink[1], T.pink[2], T.pink[3], 1)
+  card.bottom:SetColorTexture(T.cyan[1], T.cyan[2], T.cyan[3], 1)
+  card.left:SetColorTexture(0.36, 0.2, 0.56, 1); card.right:SetColorTexture(0.36, 0.2, 0.56, 1)
+  card.pct:SetTextColor(T.cyan[1], T.cyan[2], T.cyan[3])
+  btn.need:SetShadowColor(T.pink[1], T.pink[2], T.pink[3], 1)
+end
 ---------------------------------------------------------------- state
 -- missing: the gems you know and do not carry, best first. cast: the gem the button casts now (what its "spell" attribute holds).
 -- mode: "pay" = the mana pays for cast, "short" = it pays for none of them (cast is the cheapest), "unknown" = the game does not say.
@@ -307,131 +366,217 @@ local function Choose()
   return cheap, "short", nil
 end
 
-local last = { n = -1, total = -1, cast = nil, mode = nil, up = nil, cost = -1, show = nil, eng = nil }
+local last = { n = -1, total = -1, cast = nil, mode = nil, up = nil, cost = -1, show = nil, eng = nil, max = nil }
 
--- Mana bar above the icon. StatusBar and FontString accept hidden ("secret") values, so this works
+-- Mana bar under the icon and the card's texts. StatusBar and FontString accept hidden ("secret") values, so this works
 -- even when the client will not let the addon read or calculate with the player's mana.
 local bar = CreateFrame("StatusBar", nil, btn)
-bar:SetPoint("BOTTOMLEFT", btn, "TOPLEFT", 0, 3); bar:SetPoint("BOTTOMRIGHT", btn, "TOPRIGHT", 0, 3)
-bar:SetHeight(10)
+bar:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -5)
+bar:SetSize(ICON, 8)
 bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
 bar:SetStatusBarColor(0.1, 0.4, 1)
-btn:HookScript("OnShow", function() local T = MageSuite and MageSuite.Theme; if T and T.Enabled() then bar:SetStatusBarColor(T.cyan[1], T.cyan[2], T.cyan[3]) end end)
 bar.bg = bar:CreateTexture(nil, "BACKGROUND"); bar.bg:SetAllPoints(); bar.bg:SetColorTexture(0, 0, 0, 0.7)
-bar.text = bar:CreateFontString(nil, "OVERLAY")
-bar.text:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE"); bar.text:SetPoint("CENTER", 0, 0)
-bar.ticks = {}
+bar.ticks, bar.shadows = {}, {}
+bar.allTick = bar:CreateTexture(nil, "OVERLAY", nil, 2); bar.allTick:SetSize(2, 8); bar.allTick:SetColorTexture(1, 0.82, 0.2, 1); bar.allTick:Hide()
 
--- a mark on the bar where each missing gem's cost lies (the gem that is cast: green). The fill passing a mark = the mana pays for that gem.
+---------------------------------------------------------------- the size of the card and the places of its texts
+-- Done out of combat only (the card hangs on the secure button). The widths come from every text a row can show with the gems as
+-- they are now, not from what is shown at the moment, so a change of the mana in a fight never needs a new layout.
+local layout = { key = nil, barW = ICON, dirty = false }
+local function Title(n) return n == 1 and "1 gem missing" or (n .. " gems missing") end
+local function CostText(cost) return cost > 0 and (cost .. " mana") or "cost unknown" end
+local function LabelGem(m) return WHITE .. Short(m.g) .. "|r  " .. GREY .. CostText(m.cost) .. "|r" end
+local function LabelUp(m) return AMBER .. "Next|r  " .. WHITE .. Short(m.g) .. "|r  " .. GREY .. CostText(m.cost) .. "|r" end
+local function LabelAll(n, total) return WHITE .. "All " .. n .. "|r  " .. GREY .. total .. " mana|r" end
+
+local function Layout()
+  local miss = state.missing
+  local n = #miss
+  if n == 0 then return end
+  local show = Opt("showMana", true)
+  -- the size depends on the gems that are missing (and the total), not on the gem that is cast now: it stays the same while the mana moves
+  local parts = { n, state.total, show and 1 or 0 }
+  for _, m in ipairs(miss) do parts[#parts + 1] = m.id .. "=" .. m.cost end
+  local key = table.concat(parts, ":")
+  if key == layout.key and not layout.dirty then return end
+  if InCombatLockdown() then layout.dirty = true return end
+  layout.key, layout.dirty = key, false
+
+  local innerW, barW, cardB
+  local w1 = Wid(Title(n), 12)
+  if show then
+    local needW = math.max(Wid("NEED 00000", 10), Wid("OVER MAX", 10))
+    local chip2 = math.max(Wid("READY", 10), Wid("NO MANA", 10), Wid("MANA ?", 10))
+    local r2, r3 = 0, 0
+    for _, m in ipairs(miss) do
+      r2 = math.max(r2, Wid(LabelGem(m), 11) + GAP + chip2)
+      if m.cost > 0 then r3 = math.max(r3, Wid(LabelUp(m), 11) + GAP + needW) end
+    end
+    if n > 1 then r3 = math.max(r3, Wid(LabelAll(n, state.total), 11) + 8 + Wid("OK", 10) + 8 + needW) end
+    innerW = math.max(w1 + GAP + Wid("100%", 10), r2, r3, 112)
+    barW, cardB = TEXT_X + innerW + 2, -(ICON + 5 + 8 + 6)
+  else
+    innerW, barW, cardB = w1, ICON, -(ICON + 6)
+  end
+  layout.barW, layout.innerW = barW, innerW
+  local right = TEXT_X + innerW
+
+  card.bg:ClearAllPoints()
+  card.bg:SetPoint("TOPLEFT", btn, "TOPLEFT", -6, 6)
+  card.bg:SetPoint("BOTTOMRIGHT", btn, "TOPLEFT", right + 8, cardB)
+  local function Edge(t, a1, a2, w, h)
+    t:ClearAllPoints(); t:SetPoint(a1, card.bg, a1); t:SetPoint(a2, card.bg, a2)
+    if w then t:SetWidth(w) end
+    if h then t:SetHeight(h) end
+  end
+  Edge(card.top, "TOPLEFT", "TOPRIGHT", nil, 1); Edge(card.bottom, "BOTTOMLEFT", "BOTTOMRIGHT", nil, 1)
+  Edge(card.left, "TOPLEFT", "BOTTOMLEFT", 1, nil); Edge(card.right, "TOPRIGHT", "BOTTOMRIGHT", 1, nil)
+
+  local function At(fs, point, x, y) fs:ClearAllPoints(); fs:SetPoint(point, btn, "TOPLEFT", x, -y) end
+  if show then
+    At(card.title, "TOPLEFT", TEXT_X, 0);  At(card.pct, "TOPRIGHT", right, 2)
+    At(card.l2, "TOPLEFT", TEXT_X, 16);    At(card.c2, "TOPRIGHT", right, 17)
+    At(card.l3, "TOPLEFT", TEXT_X, 32);    At(card.need, "TOPRIGHT", right, 33)
+    card.ok:ClearAllPoints(); card.ok:SetPoint("TOPLEFT", card.l3, "TOPRIGHT", 8, -1)
+  else
+    At(card.title, "TOPLEFT", TEXT_X, (ICON - ROWH) / 2)
+  end
+  bar:ClearAllPoints(); bar:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -5); bar:SetSize(barW, 8)
+  if btn.SetClampRectInsets then btn:SetClampRectInsets(-6, right + 8 - ICON, 6, cardB + ICON) end
+end
+
+-- a mark on the bar where each missing gem's cost lies (the gem that is cast: green), and one in gold where all of them together lie.
+-- The fill passing a mark = the mana pays for that. Marks are plain geometry: they need nothing from the game but the maximum mana.
 local tickKey
 local function UpdateTicks()
   local max = MaxMana()
-  local show = max and Opt("showMana", true) and #state.missing > 0
-  local key = show and (max .. ":" .. #state.missing .. ":" .. (state.cast and state.cast.id or 0)) or "off"
-  if show then for _, m in ipairs(state.missing) do key = key .. ":" .. m.cost end end
+  local miss, cast = state.missing, state.cast
+  local show = max and Opt("showMana", true) and #miss > 0
+  local w = layout.barW
+  local allAt = show and cast and #miss > 1 and state.total > cast.cost and state.total < max and state.total or nil
+  local key = show and (max .. ":" .. w .. ":" .. #miss .. ":" .. (cast and cast.id or 0) .. ":" .. (allAt or 0)) or "off"
+  if show then for _, m in ipairs(miss) do key = key .. ":" .. m.cost end end
   if key == tickKey then return end
+  if InCombatLockdown() then return end                 -- (tickKey keeps the old state: the marks are placed again when combat ends)
   tickKey = key
   local used = 0
   if show then
-    local w = btn:GetWidth()
-    for _, m in ipairs(state.missing) do
+    for _, m in ipairs(miss) do
       if m.cost > 0 and m.cost < max then
         used = used + 1
-        local t = bar.ticks[used]
+        local t, sh = bar.ticks[used], bar.shadows[used]
         if not t then
-          t = bar:CreateTexture(nil, "OVERLAY"); t:SetSize(2, 10)
-          bar.ticks[used] = t
+          sh = bar:CreateTexture(nil, "OVERLAY", nil, 0); sh:SetSize(4, 8); sh:SetColorTexture(0, 0, 0, 0.55)
+          t = bar:CreateTexture(nil, "OVERLAY", nil, 1); t:SetSize(2, 8)
+          bar.ticks[used], bar.shadows[used] = t, sh
         end
-        local c = (m == state.cast) and COL_OK or { 1, 1, 1 }
-        t:SetColorTexture(c[1], c[2], c[3], (m == state.cast) and 1 or 0.7)
-        t:ClearAllPoints(); t:SetPoint("LEFT", bar, "LEFT", math.floor(m.cost / max * w), 0)
-        t:Show()
+        local c = (m == cast) and COL_OK or { 1, 1, 1 }
+        t:SetColorTexture(c[1], c[2], c[3], (m == cast) and 1 or 0.75)
+        local x = math.min(math.floor(m.cost / max * w), w - 2)
+        t:ClearAllPoints(); t:SetPoint("LEFT", bar, "LEFT", x, 0); t:Show()
+        sh:ClearAllPoints(); sh:SetPoint("LEFT", bar, "LEFT", x - 1, 0); sh:Show()
       end
     end
   end
-  for i = used + 1, #bar.ticks do bar.ticks[i]:Hide() end
+  for i = used + 1, #bar.ticks do bar.ticks[i]:Hide(); bar.shadows[i]:Hide() end
+  if allAt then
+    bar.allTick:ClearAllPoints(); bar.allTick:SetPoint("LEFT", bar, "LEFT", math.min(math.floor(allAt / max * w), w - 2), 0); bar.allTick:Show()
+  else
+    bar.allTick:Hide()
+  end
 end
 
+local barStyled
 local function UpdateBar()
-  if not Opt("showMana", true) then bar:Hide(); return end
-  bar:Show()
+  if styled and not barStyled then                                                       -- (the Miami colour, once)
+    barStyled = true
+    local T = MageSuite.Theme
+    bar:SetStatusBarColor(T.cyan[1], T.cyan[2], T.cyan[3])
+  end
+  local want = Opt("showMana", true) and true or false
+  if bar:IsShown() ~= want and not InCombatLockdown() then bar:SetShown(want) end       -- (a frame on the secure button: not in combat)
+  if not want then card.pct:SetText(""); return end
   pcall(function()
     bar:SetMinMaxValues(0, UnitPowerMax("player", MANA))
     bar:SetValue(UnitPower("player", MANA))
   end)
   -- the percentage: the game's own curve scales its answer to 0..100, and the hidden number goes straight into the text
-  if not Number(bar.text, "%.0f%%", CurveConstants and CurveConstants.ScaleTo100) then bar.text:SetText("") end
+  if not Number(card.pct, "%.0f%%", CurveConstants and CurveConstants.ScaleTo100) then card.pct:SetText("") end
 end
 btn:HookScript("OnShow", UpdateBar)
-
 ---------------------------------------------------------------- the texts
+local function Chip(fs, text, col)
+  fs:SetText(text or "")
+  if col then fs:SetTextColor(col[1], col[2], col[3]) end
+end
+
+-- the "all gems" row: the label is plain; the chips are the game's (the number and which chip shows come from UpdateLive)
+local function AllRow(n, total, max, eng)
+  card.l3:SetText(LabelAll(n, total))
+  if max and total > max then                                      -- more than the whole mana pool: no chip can ever say "OK"
+    Chip(card.need, "OVER MAX", COL_WARN); gNeed:SetAlpha(1)
+  elseif eng then
+    card.need:SetTextColor(COL_NEED[1], COL_NEED[2], COL_NEED[3]); card.ok:SetTextColor(COL_OK[1], COL_OK[2], COL_OK[3])
+    state.live.all = true
+  end
+end
+
 local function UpdateText(force)
   local missing, total, cast = state.missing, state.total, state.cast
   local n = #missing
   if n == 0 or not cast then return end
   local show = Opt("showMana", true)
-  local mode, up, eng = state.mode, state.up, EngineOK()
+  local mode, up, eng, max = state.mode, state.up, Usable(), MaxMana()
   -- nothing changed since the last update: no string work at all
   if not force and last.n == n and last.total == total and last.cast == cast and last.mode == mode and last.up == up
-     and last.cost == cast.cost and last.show == show and last.eng == eng then return end
-  last.n, last.total, last.cast, last.mode, last.up, last.cost, last.show, last.eng = n, total, cast, mode, up, cast.cost, show, eng
+     and last.cost == cast.cost and last.show == show and last.eng == eng and last.max == max then return end
+  last.n, last.total, last.cast, last.mode, last.up, last.cost, last.show, last.eng, last.max = n, total, cast, mode, up, cast.cost, show, eng, max
 
   btn.count:SetText(n)
-  btn.line1:SetText(n == 1 and "1 gem missing" or (n .. " gems missing"))
-  btn.line3:SetAlpha(1); btn.line3ok:SetAlpha(0); btn.line3ok:SetText("")
-  btn.shade:SetAlpha(0); btn.need:SetAlpha(1)
+  card.title:SetText(Title(n))
+  card.l2:SetText(""); card.c2:SetText(""); card.l3:SetText(""); card.need:SetText(""); card.ok:SetText(""); btn.need:SetText("")
+  gShade:SetAlpha(0); gIcon:SetAlpha(1); gNeed:SetAlpha(0); gOk:SetAlpha(0)
   state.live = nil
+  local border, desat = COL_IDLE, false
   if show then
-    local cost, name = cast.cost, Short(cast.g)
-    local costText = cost > 0 and (" (" .. cost .. " mana)") or ""
-    state.live = { }
+    local cost = cast.cost
+    state.live = {}
+    card.l2:SetText(LabelGem(cast))
     if mode == "pay" then
-      btn.need:SetText("")
-      SetLine(btn.line2, "|cff40ff40Ready|r  " .. name .. costText)
+      border = COL_OK
+      Chip(card.c2, "READY", COL_OK)
       if up and up.cost > 0 then                                   -- a better gem exists that the mana does not pay for yet
-        state.live.up = true
-        SetLine(btn.line3, "|cffffb333" .. Short(up.g) .. ": cost " .. up.cost .. "|r", "|cffffb333" .. Short(up.g) .. ": need %.0f more|r", ShortCurve(up.cost, MaxMana()), "0000")
+        card.l3:SetText(LabelUp(up))
+        if max and up.cost > max then
+          Chip(card.need, "OVER MAX", COL_WARN); gNeed:SetAlpha(1)
+        elseif eng then
+          card.need:SetTextColor(COL_WARN[1], COL_WARN[2], COL_WARN[3]); gNeed:SetAlpha(1); state.live.up = true
+        end
       elseif n > 1 and total > cost then
-        state.live.all = true
-      else
-        SetLine(btn.line3, "")
+        AllRow(n, total, max, eng)
       end
-      btn.icon:SetDesaturated(false)
-      btn:SetBackdropBorderColor(COL_OK[1], COL_OK[2], COL_OK[3], 1)
     elseif mode == "short" then
-      state.live.need = true                                         -- the missing mana, centred in the icon
+      border, desat = COL_BAD, true
+      Chip(card.c2, "NO MANA", COL_BAD)
+      state.live.need = true                                       -- the missing mana, centred in the icon
       btn.need:SetTextColor(COL_NEED[1], COL_NEED[2], COL_NEED[3])
-      SetLine(btn.line2, "|cffff4040Not enough mana|r  " .. name .. costText)
-      if n > 1 and total > cost then state.live.all = true else SetLine(btn.line3, "") end
-      btn.icon:SetDesaturated(true)
-      btn:SetBackdropBorderColor(COL_BAD[1], COL_BAD[2], COL_BAD[3], 1)
-    else                                                             -- the game does not say if the mana is enough
-      if eng and ReadyCurve(cost, MaxMana(), 1, 0) then
-        state.live.fade = true                                       -- the game fades the missing mana and a dark layer in and out
-        btn.need:SetTextColor(1, 0.7, 0.2)
-        SetLine(btn.line2, "|cffffb333" .. name .. ": " .. (cost > 0 and (cost .. " mana") or "cost unknown") .. "|r")
-        if n > 1 and total > cost then state.live.all = true else SetLine(btn.line3, "") end
+      if n > 1 and total > cost then AllRow(n, total, max, eng) end
+    else                                                           -- the game does not say if the mana is enough
+      btn.need:SetTextColor(COL_WARN[1], COL_WARN[2], COL_WARN[3])
+      if eng and max and ReadyCurve(cost, max, 1, 0) then
+        state.live.fade = true                                     -- the game fades the missing mana and a dark layer in and out
+        gIcon:SetAlpha(0)
       else
-        btn.need:SetTextColor(1, 0.7, 0.2)
         btn.need:SetText(cost > 0 and cost or "!")
-        SetLine(btn.line2, "|cffffb333cost " .. cost .. " (current mana unreadable)|r")
-        SetLine(btn.line3, "")
+        Chip(card.c2, "MANA ?", COL_WARN)
       end
-      btn.icon:SetDesaturated(false)
-      btn:SetBackdropBorderColor(COL_IDLE[1], COL_IDLE[2], COL_IDLE[3], 1)
+      if n > 1 and total > cost then AllRow(n, total, max, eng) end
     end
-    if state.live.all then                                           -- (filled by UpdateLive: it holds the hidden number; its width is measured with plain digits)
-      btn.line3:SetText("")
-      btn.meas:SetText(("All %d: %d mana  need 0000 more"):format(n, total))
-      btn.line3.textW = btn.meas:GetStringWidth()
-    end
-  else
-    btn.need:SetText("")
-    btn.line2:SetText(""); btn.line3:SetText("")
-    btn.line2.textW, btn.line3.textW = 0, 0
-    btn.icon:SetDesaturated(false); btn:SetBackdropBorderColor(COL_IDLE[1], COL_IDLE[2], COL_IDLE[3], 1)
   end
-  btn.FitBg()
+  btn:SetBackdropBorderColor(border[1], border[2], border[3], 1)
+  btn.icon:SetDesaturated(desat)
+  RingColor(border)
+  Layout()
 end
 
 -- the parts that hold the game's hidden answer: pushed again on every mana change
@@ -443,27 +588,33 @@ local function UpdateLive()
   if live.need then
     if not Number(btn.need, "%.0f", ShortCurve(cast.cost, max)) then btn.need:SetText(cast.cost > 0 and cast.cost or "!") end
   elseif live.fade then
-    Number(btn.need, "%.0f", ShortCurve(cast.cost, max))
-    Drive(btn.need, ReadyCurve(cast.cost, max, 1, 0))
-    Drive(btn.shade, ReadyCurve(cast.cost, max, 0.55, 0))
-  end
-  if live.up and state.up then
-    Number(btn.line3, "|cffffb333" .. Short(state.up.g) .. ": need %.0f more|r", ShortCurve(state.up.cost, max))
-  elseif live.all then
-    -- "All 3: 2400 mana  ok" or "... need 1200 more": both lines stand on the same spot, the game fades the right one in
-    local total = state.total
-    local fmt = ("All %d: %d mana  |cffff4040need %%.0f more|r"):format(#state.missing, total)
-    local okText = ("All %d: %d mana  |cff40ff40ok|r"):format(#state.missing, total)
-    local need = ShortCurve(total, max)
-    if need and Number(btn.line3, fmt, need) then
-      btn.line3ok:SetText(okText)
-      Drive(btn.line3, ReadyCurve(total, max, 1, 0)); Drive(btn.line3ok, ReadyCurve(total, max, 0, 1))
-    else
-      btn.line3:SetAlpha(1); btn.line3ok:SetText("")
-      SetLine(btn.line3, ("All %d: %d mana"):format(#state.missing, total))
-      btn.FitBg()
+    local shown = Number(btn.need, "%.0f", ShortCurve(cast.cost, max))
+    local a = Drive(gIcon, ReadyCurve(cast.cost, max, 1, 0))
+    local b = Drive(gShade, ReadyCurve(cast.cost, max, 1, 0))
+    if not (shown and a and b) then                                -- no fade from the game: the plain cost, no dark layer
+      btn.need:SetText(cast.cost > 0 and cast.cost or "!"); gIcon:SetAlpha(1); gShade:SetAlpha(0)
     end
   end
+  if live.up and state.up then
+    local up = state.up
+    if Number(card.need, "NEED %.0f", ShortCurve(up.cost, max)) then
+      if not Drive(gNeed, ReadyCurve(up.cost, max, 1, 0)) then gNeed:SetAlpha(1) end      -- (it is short, as the game said a moment ago)
+    else
+      card.need:SetText(""); gNeed:SetAlpha(0)
+    end
+  elseif live.all then
+    local total = state.total
+    if Number(card.need, "NEED %.0f", ShortCurve(total, max)) then
+      card.ok:SetText("OK")
+      -- exactly one of the two chips shows: the game fades the red one out and the green one in once the mana reaches the total
+      local a = Drive(gNeed, ReadyCurve(total, max, 1, 0))
+      local b = Drive(gOk, ReadyCurve(total, max, 0, 1))
+      if not (a and b) then gNeed:SetAlpha(0); gOk:SetAlpha(0) end            -- no fade from the game: neither chip (the gold mark says it)
+    else
+      card.need:SetText(""); card.ok:SetText(""); gNeed:SetAlpha(0); gOk:SetAlpha(0)
+    end
+  end
+  if last.eng and not Usable() then UpdateText() end               -- the game ignored a fade: draw the card without the game's help
 end
 
 ---------------------------------------------------------------- applying
@@ -505,6 +656,7 @@ local function Apply()
     return
   end
   btn:SetAttribute("type", "spell")
+  engine.gateBroken = nil                          -- (look again whether the game fades frames: it may have been a passing state)
   state.missing, state.total = Scan()
   state.cast = nil
   if #state.missing == 0 then
@@ -515,13 +667,13 @@ local function Apply()
   Place(Choose())
   btn:Show()
   if not btn.pulse:IsPlaying() then btn.pulse:Play() end
-  UpdateTicks(); UpdateBar(); UpdateText(true); UpdateLive()
+  UpdateText(true); UpdateTicks(); UpdateBar(); UpdateLive()
 end
 
 -- every mana change: choose again, redraw what the game answers (at most four times a second)
 local function Refresh()
   if not (Enabled() and btn:IsShown() and #state.missing > 0) then return end
-  Repick(); UpdateTicks(); UpdateBar(); UpdateText(); UpdateLive()
+  Repick(); UpdateText(); UpdateTicks(); UpdateBar(); UpdateLive()
 end
 local pokeAt, pokeQueued = -10, false
 local function Poke()
@@ -540,7 +692,7 @@ end)
 
 ---------------------------------------------------------------- tooltip
 btn:SetScript("OnEnter", function(self)
-  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:SetOwner(self, "ANCHOR_TOP")
   GameTooltip:SetText("Mage Gems", 1, 0.82, 0)
   for _, m in ipairs(state.missing) do
     local a = Afford(m.id)
@@ -627,14 +779,14 @@ function MageGems_RegisterSuite()
       note = function() if applied ~= nil and applied ~= Enabled() then return "applies when combat ends" end end,
     },
     icon = "Interface\\Icons\\INV_Misc_Gem_Variety_02", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageGems", "Version") or nil end)(),
-    notes = "One button conjures the best mana gem you are missing that your mana can pay for right now, and waits on the cheapest one when it can pay for none. It shows how many gems are missing and how much mana is still short, and hides when every gem is in your bags.",
+    notes = "One button conjures the best mana gem you are missing that your mana can pay for right now, and waits on the cheapest one when it can pay for none. A card next to it shows how many gems are missing, the gem it casts, the next better gem and what all of them cost together (with the mana still short), and a mana bar with a mark at the cost of every gem. It hides when every gem is in your bags.",
     commands = { "/mg  - status and help", "/mg on | off", "/mg pick on | off  - choose the gem by your mana", "/mg debug  - gem and mana diagnostics", "/mg scale 1.2", "/mg reset  - reset position", "Shift+drag the button to move it" },
     options = {
       { type = "header", label = "Button" },
       { type = "toggle", label = "Choose the gem by my mana", get = function() return Opt("pick", true) end, set = SetPick },
       { type = "text", label = "On: the button conjures the best gem your mana pays for right now (the gem can change as your mana changes). Off: always the best gem you are missing." },
       { type = "toggle", label = "Show mana needed", get = function() return Opt("showMana", true) end,
-        set = function(v) MageGemsDB.showMana = v; tickKey = nil; Refresh(); UpdateText(true); UpdateLive() end },
+        set = function(v) MageGemsDB.showMana = v; tickKey = nil; Refresh(); UpdateText(true); UpdateTicks(); UpdateBar(); UpdateLive() end },
       { type = "stepper", label = "Button size", min = 50, max = 250, step = 10, fmt = "%d%%",
         get = function() return math.floor(Opt("scale", 1) * 100 + 0.5) end,
         set = function(v) MageGemsDB.scale = v / 100; if not InCombatLockdown() then btn:SetScale(v / 100) end end },
@@ -670,7 +822,7 @@ SlashCmdList["MAGEGEMS"] = function(msg)
   elseif cmd == "debug" then
     local raw = UnitPower("player", MANA)
     say(("showMana=%s  pick=%s  mana is hidden=%s  max mana=%s  UnitPowerPercent=%s  curves=%s (argument order %s)"):format(tostring(Opt("showMana", true)), tostring(Opt("pick", true)),
-        tostring(IsSecret(raw)), tostring(MaxMana()), tostring(UnitPowerPercent ~= nil), tostring(EngineOK()), tostring(engine.variant)))
+        tostring(IsSecret(raw)), tostring(MaxMana()), tostring(UnitPowerPercent ~= nil), tostring(EngineOK()), tostring(engine.variant)) .. (engine.gateBroken and "  fades=ignored by the game" or "  fades=ok"))
     say(("button shown=%s  casts=%s  mode=%s  in combat=%s"):format(tostring(btn:IsShown()), state.cast and state.cast.g.name or "-", tostring(state.mode), tostring(InCombatLockdown() and true or false)))
     for _, g in ipairs(GEMS) do
       local id, known = SpellInfo(g)

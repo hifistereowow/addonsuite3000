@@ -74,10 +74,13 @@ Not part of the game addon (the CurseForge package ignores this folder).
   login) and that ON brings it back. The switches of Mage Wand and Intellect Buffs are checked in `tests_wand.py` and `tests_mi.py`.
 * `gems_sim.py`, `tests_gems.py`, `gems_preview.py [out.png]`: a make-believe game for Mana Gems where the player's mana is hidden like on WoW Forever
   (a comparison or a sum on it is an error; it only goes into widgets), curves that the "game" evaluates at the real mana, the game's answer about a spell
-  (plain, hidden, missing or blocked), texts and transparencies that take hidden values, and a note of every protected call on the button during combat.
-  `tests_gems.py` runs the real addon in it: the gem at every mana from 0 to 4000 (boundaries included), the lines, colours and numbers, no answer from the game,
-  no curve calculation, both call forms, combat, a click, the switch, bags, a level-up, the tooltip, `/mg debug` and 600 random steps. `gems_preview.py`
-  draws the button at different amounts of mana.
+  (plain, hidden, missing or blocked), texts and transparencies that take hidden values (and a switch that makes the game refuse a hidden transparency, or
+  ignore it), status bars that draw their fill, and a note of every protected call on the button and every layout call on its card during combat.
+  `tests_gems.py` (147 checks) runs the real addon in it: the gem at every mana from 0 to 4000 (boundaries included), the rows, chips, colours and numbers of
+  the card, that no text lies on another text or leaves the card at any mana (also with both chips drawn), that the card keeps its size while the mana
+  moves, no answer from the game, no curve calculation, both call forms, combat, a click, the switch, bags, a level-up, "over max", five-digit numbers,
+  "Show mana needed" off, curves with two points at least, frame levels, the game ignoring or refusing hidden transparencies, the tooltip, `/mg debug`
+  and 600 random steps. `gems_preview.py` draws the card in eight situations.
 * `tests_toc.py`: the lines of the .toc files that decide how the game's AddOn list shows the suite. Addon Suite 3000 has the category "User Interface" and its ten
   translations and no group; every other addon (and the bundle info .toc) has only the group line naming the suite, no category and no required dependency;
   every .toc has one built-in icon that matches the addon's icon in the suite window. It also loads `release.py` and checks that stamping twice changes nothing,

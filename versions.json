@@ -1,10 +1,10 @@
 {
-  "bundle": "2.12.0",
+  "bundle": "2.13.0",
   "date": "2026-12-26",
   "addons": {
-    "MageSuite": "1.15.2",
+    "MageSuite": "1.15.3",
     "MageScrolls": "1.10.0",
-    "MageGems": "1.9",
+    "MageGems": "1.10",
     "MageIntel": "1.8.0",
     "MageWand": "1.2.2",
     "MageSheepFocus": "2.2",

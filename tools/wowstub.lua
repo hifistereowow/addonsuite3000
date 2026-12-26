@@ -153,6 +153,7 @@ function Frame:RegisterUnitEvent() end
 function Frame:SetAttribute(k, v) self._attr = self._attr or {}; self._attr[k] = v end
 function Frame:GetAttribute(k) return self._attr and self._attr[k] end
 function Frame:SetClampedToScreen() end
+function Frame:SetClampRectInsets(l, r, t, b) self._clamp = { l, r, t, b } end
 function Frame:SetBackdrop(b) self._backdrop = b end
 function Frame:SetBackdropBorderColor(...) self._bbc = { ... } end
 function Frame:SetBackdropColor(...) self._bc = { ... } end
