@@ -143,8 +143,8 @@ end
 -- belong to the suite itself (frames, saved variables, slash commands, key binding texts) are left out.
 local OURS = { MageSuite = true, MageScrolls = true, MageGems = true, MageIntel = true, MageWand = true,
                MageSheepFocus = true, MageTrade = true, DungeonUpgrades = true, MageLibrary = true, MageReagents = true,
-               MagePortals = true, MageCamera = true, WarlockDrain = true }
-local function OwnName(k) return k:find("^Mage") or k:find("^DungeonUpgrades") or k:find("^WarlockDrain") or k:find("^SLASH_") or k:find("^BINDING_") end
+               MagePortals = true, MageCamera = true, WarlockDrain = true, WarlockStones = true }
+local function OwnName(k) return k:find("^Mage") or k:find("^DungeonUpgrades") or k:find("^WarlockDrain") or k:find("^WarlockStones") or k:find("^SLASH_") or k:find("^BINDING_") end
 function Suite.TaintReport()
   local say = function(m) print("|cff69ccf0Addon Suite 3000|r: " .. m) end
   if not issecurevariable then say("taint check: this game version has no issecurevariable."); return end

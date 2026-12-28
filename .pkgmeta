@@ -13,6 +13,7 @@ move-folders:
   AddonSuite3000/MagePortals: MagePortals
   AddonSuite3000/MageCamera: MageCamera
   AddonSuite3000/WarlockDrain: WarlockDrain
+  AddonSuite3000/WarlockStones: WarlockStones
   AddonSuite3000/DungeonUpgrades: DungeonUpgrades
 
 ignore:

@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Warlock Stones
+## Notes: One button that creates your missing Healthstone and Soulstone, shows whether your mana and Soul Shards are enough, and hides when both stones are in your bags. Warlocks only.
+## Version: 1.0.0
+## Group: MageSuite
+## IconTexture: Interface\Icons\INV_Stone_04
+## OptionalDeps: MageSuite
+## SavedVariables: WarlockStonesDB
+WarlockStones.lua

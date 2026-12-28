@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Addon Suite 3000
 ## Notes: One window and one minimap button for all your addons: open them, change their settings, see their commands.
-## Version: 1.15.10
-## X-Bundle-Version: 2.16.2
+## Version: 1.15.11
+## X-Bundle-Version: 2.17.0
 ## Category: User Interface
 ## Category-deDE: Benutzerinterface
 ## Category-esES: Interfaz de usuario
