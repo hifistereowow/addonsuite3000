@@ -12,6 +12,9 @@
     would accept each one (Drain Life and Drain Soul need an enemy, Health Funnel needs your own demon, one cast per press).
   * PRESS(frame, button, prefix) is a click or key press on a secure button: the attribute lookup of the game (modifier prefix, button
     number), then RUNMACRO on the macro text it finds.
+  * BARPRESS(name) is a press on an action bar button that holds the macro of that name. A "/click Name" in a macro that reaches a button
+    which runs a macro does nothing (MACRO_CHAIN = false, the rule of WoW Forever): that is what version 1.0.x of the addon made, and what
+    the player saw ("nothing happens"). EditMacro refuses in combat and a macro of more than 255 characters; both say UPDATE_MACROS.
 
     from dr_sim import build
     sim = build()           # a warlock who knows the three spells, logged in
@@ -216,6 +219,8 @@ end
 
 SecureCmdOptionParse = parse
 ATTEMPTS = {}                     -- every cast the game was asked for: { spell, unit, ok, why }
+MACRO_CHAIN = false               -- true: a macro may click a button that runs a macro (the game does not allow it: such a /click does nothing, without a word)
+CHAIN_BLOCKED = 0                 -- how many /click lines the game dropped for that reason
 local function validate(spell, unit)
   local u = U(unit or "target")
   local key
@@ -248,7 +253,10 @@ function RUNMACRO(text)
       if f then
         local n = #RAN
         SCLICKDIR(f, btn ~= "" and btn or "LeftButton", (tonumber(down) or 0) >= 1)
-        if #RAN > n then for _, a in ipairs(RUNMACRO(RAN[#RAN].text)) do mine[#mine + 1] = a end end
+        if #RAN > n then
+          if MACRO_CHAIN then for _, a in ipairs(RUNMACRO(RAN[#RAN].text)) do mine[#mine + 1] = a end
+          else RAN[#RAN] = nil; CHAIN_BLOCKED = CHAIN_BLOCKED + 1 end       -- (WoW Forever, like the game since 11.0: a macro can not run another macro through /click)
+        end
       end
     end
   end
@@ -267,8 +275,23 @@ end
 MACROS = {}
 function GetMacroIndexByName(n) for i, m in ipairs(MACROS) do if m.name == n then return i end end return 0 end
 function GetNumMacros() return 0, #MACROS end
-function CreateMacro(n, icon, body, perChar) MACROS[#MACROS + 1] = { name = n, body = body, perChar = perChar } return #MACROS end
-function EditMacro(i, n, icon, body) MACROS[i].body = body end
+EDITS = 0                                           -- how many times the addon wrote a macro (EditMacro / CreateMacro)
+COMBAT_EDITS = 0                                    -- how many times a macro was written in combat (the game refuses; that is a mistake of the addon)
+MACRO_EVENTS = true                                 -- the game says UPDATE_MACROS while a macro is made or edited
+function CreateMacro(n, icon, body, perChar)
+  if #body > 255 then error("macro too long") end
+  MACROS[#MACROS + 1] = { name = n, body = body, perChar = perChar }
+  EDITS = EDITS + 1
+  if MACRO_EVENTS then FIRE("UPDATE_MACROS") end
+  return #MACROS
+end
+function EditMacro(i, n, icon, body)
+  if IN_COMBAT then COMBAT_EDITS = COMBAT_EDITS + 1; error("EditMacro: not in combat") end
+  if #body > 255 then error("macro too long") end
+  MACROS[i].body = body
+  EDITS = EDITS + 1
+  if MACRO_EVENTS then FIRE("UPDATE_MACROS") end
+end
 function GetMacroInfo(i) local m = MACROS[i]; if m then return m.name, "Interface\\Icons\\INV_Misc_QuestionMark", m.body end end
 function GetMacroBody(i) local m = MACROS[i]; return m and m.body end
 CVARS = { ActionButtonUseKeyDown = "1" }            -- WoW Forever: cast on key press is locked on

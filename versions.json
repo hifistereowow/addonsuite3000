@@ -1,8 +1,8 @@
 {
-  "bundle": "2.16.1",
+  "bundle": "2.16.2",
   "date": "2026-12-28",
   "addons": {
-    "MageSuite": "1.15.9",
+    "MageSuite": "1.15.10",
     "MageScrolls": "1.11.1",
     "MageGems": "1.10",
     "MageIntel": "1.8.0",
@@ -14,6 +14,6 @@
     "MagePortals": "1.0.2",
     "DungeonUpgrades": "3.8.1",
     "MageCamera": "1.0.0",
-    "WarlockDrain": "1.0.1"
+    "WarlockDrain": "1.0.2"
   }
 }

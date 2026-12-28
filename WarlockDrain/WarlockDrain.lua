@@ -191,6 +191,174 @@ local function FunnelMacro()
   return ("/cast [@pet,exists,nodead%s] %s"):format(Guard(spell), spell)
 end
 
+---------------------------------------------------------------- the macros on the action bar
+-- The game does not let a macro run another macro: a "/click" on a button that holds a macro does nothing at all (no message, no cast).
+-- So the three action bar macros hold the casts themselves, and the addon writes them again whenever what they should cast changes. Macros
+-- can not be changed in a fight (the game does not allow it): then the change waits for the end of the fight, like the buttons.
+-- A macro has 255 characters and the text of a key is longer, so a macro is written in its shortest form: ONE /cast with a clause for each
+-- unit (the first clause that fits wins, which is also the order mouse before target). What does not fit is left out, the least important
+-- first: the guard on Health Funnel, the group filter, the guard on the drains, Health Funnel at the mouse, the mouse.
+local MACRO_MAX = 255
+local OURMACROS = { { "SmartDrain", "auto" }, { "DrainSoul", "soul" }, { "DrainLife", "life" } }   -- macro name, what it casts
+
+local function Clause(unit, rel, spell, extra) return ("[@%s,%s,nodead%s] %s"):format(unit, rel, extra or "", spell) end
+
+-- v = { mouse = "both" | "drain" | "none", guard = "all" | "drain" | "none", filter = true | false }
+local function AutoBody(v)
+  local funnel = Known("funnel") and YesNo(UnitExists, "pet") == true and Spell("funnel").name
+  local clauses = {}
+  local function drain(unit, mode)
+    if not (mode and Known(mode)) then return end
+    local spell = Spell(mode).name
+    clauses[#clauses + 1] = Clause(unit, "harm", spell, v.guard ~= "none" and (",nochanneling:" .. spell) or "")
+  end
+  local function help(unit)
+    if not funnel then return end
+    clauses[#clauses + 1] = Clause(unit, "help", funnel, (v.filter and ",noparty,noraid" or "") .. (v.guard == "all" and (",nochanneling:" .. funnel) or ""))
+  end
+  if v.mouse ~= "none" then drain("mouseover", S.modeM); if v.mouse == "both" then help("mouseover") end end
+  drain("target", S.modeT); help("target")
+  if #clauses == 0 then return nil end
+  return "#showtooltip\n/cast " .. table.concat(clauses, "; "), funnel and true or false
+end
+
+-- the forms of the smart macro, the richest first
+local function AutoVariants()
+  local levels, seen = {}, {}
+  for _, s in ipairs({ { "all", true }, { "drain", true }, { "drain", false }, { "none", false } }) do
+    local guard = Opt("guard", true) and s[1] or "none"
+    local filter = (S.filter and s[2]) and true or false
+    local key = guard .. tostring(filter)
+    if not seen[key] then seen[key] = true; levels[#levels + 1] = { guard = guard, filter = filter } end
+  end
+  local list = {}
+  for _, mouse in ipairs(Opt("hover", true) and { "both", "drain", "none" } or { "none" }) do
+    for _, lv in ipairs(levels) do list[#list + 1] = { mouse = mouse, guard = lv.guard, filter = lv.filter } end
+  end
+  return list
+end
+
+-- a macro for one drain only: the mouse, then the target
+local function OnlyBody(mode, v)
+  local spell = Spell(mode).name
+  local g = v.guard and (",nochanneling:" .. spell) or ""
+  local alt = (v.mouse and ("[@mouseover,harm,nodead%s]"):format(g) or "") .. ("[@target,harm,nodead%s]"):format(g)
+  return ("#showtooltip %s\n/cast %s %s"):format(spell, alt, spell)
+end
+
+local function InertBody(spell, why) return ("#showtooltip %s\n#%s"):format(spell, why) end   -- (a "#" line is a comment: the macro does nothing)
+
+-- the text of one of our macros: body, what was left out to make it fit (a list of words), whether it fits
+local function MacroFor(kind)
+  local icon = (kind == "soul" and Spell("soul").name) or (kind == "life" and Spell("life").name) or Spell(DefaultMode() or "life").name
+  if not Enabled() then return InertBody(icon, "Warlock Drain is switched off (/wd on)"), {}, true end
+  local left = {}
+  if kind == "auto" then
+    local hasFunnel
+    local last
+    for _, v in ipairs(AutoVariants()) do
+      local body, f = AutoBody(v)
+      if not body then return InertBody(icon, "no Drain or Health Funnel learned yet"), {}, true end
+      hasFunnel, last = f, { body, v }
+      if #body <= MACRO_MAX then
+        if Opt("guard", true) then
+          if v.guard == "none" then left[#left + 1] = "the guard (do not restart a drain)"
+          elseif v.guard == "drain" and hasFunnel then left[#left + 1] = "the guard on Health Funnel" end
+        end
+        if S.filter and not v.filter and hasFunnel then left[#left + 1] = "the group filter" end
+        if Opt("hover", true) then
+          if v.mouse == "drain" and hasFunnel then left[#left + 1] = "Health Funnel at the mouse"
+          elseif v.mouse == "none" then left[#left + 1] = "the mouse" end
+        end
+        return body, left, true
+      end
+    end
+    return InertBody(icon, "too long for a macro"), {}, false
+  end
+  if not Known(kind) then return InertBody(icon, Spell(kind).name .. " is not learned yet"), {}, true end
+  for _, mouse in ipairs(Opt("hover", true) and { true, false } or { false }) do
+    for _, guard in ipairs(Opt("guard", true) and { true, false } or { false }) do
+      local body = OnlyBody(kind, { mouse = mouse, guard = guard })
+      if #body <= MACRO_MAX then
+        if Opt("guard", true) and not guard then left[#left + 1] = "the guard (do not restart a drain)" end
+        if Opt("hover", true) and not mouse then left[#left + 1] = "the mouse" end
+        return body, left, true
+      end
+    end
+  end
+  return InertBody(icon, "too long for a macro"), {}, false
+end
+
+local function Norm(s)
+  local t = tostring(s or "")
+  t = t:gsub("\r", ""); t = t:gsub("[ \t]+\n", "\n"); t = t:gsub("%s+$", "")
+  return t
+end
+
+local function MacroBody(idx)
+  if GetMacroBody then return GetMacroBody(idx) end
+  if GetMacroInfo then local _, _, body = GetMacroInfo(idx); return body end
+end
+
+-- the macros of version 1.0.x clicked one of our buttons ("/click WarlockDrainButton"): the game does not run that
+local function ClicksOurButton(body)
+  for line in (body .. "\n"):gmatch("(.-)\n") do
+    local name = line:match("^%s*/click%s+(%S+)")
+    if name and name:lower():find("^warlockdrain%w*button$") then return true end
+  end
+  return false
+end
+
+-- what the game holds under the names of our macros: S.mstate[name] = { st = "ours" | "old" | "other", body }
+--   ours = exactly what the addon wrote (it keeps it up to date), old = a macro of version 1.0.x, other = anything else (yours: left alone)
+local function ScanMacros()
+  S.mstate = {}
+  if not (GetMacroIndexByName and MacroBody) then return end
+  local rec = WarlockDrainDB.macros or {}
+  for _, m in ipairs(OURMACROS) do
+    local idx = GetMacroIndexByName(m[1])
+    if idx and idx > 0 then
+      local body = MacroBody(idx)
+      local st = "other"
+      if type(body) == "string" then
+        if ClicksOurButton(body) then st = "old"
+        elseif rec[m[1]] and Norm(body) == Norm(rec[m[1]]) then st = "ours" end
+      end
+      S.mstate[m[1]] = { st = st, body = type(body) == "string" and body or "" }
+    end
+  end
+end
+
+-- writes our macros again where they differ from what they should say (out of combat; S.macroPending says that one waits)
+local function SyncMacros()
+  if not (EditMacro and GetMacroIndexByName and S.mstate) then S.macroPending = false return end
+  local todo = {}
+  for _, m in ipairs(OURMACROS) do
+    local e = S.mstate[m[1]]
+    if e and (e.st == "ours" or e.st == "old") then
+      local want = MacroFor(m[2])
+      if Norm(want) ~= Norm(e.body) then todo[#todo + 1] = { name = m[1], e = e, want = want, old = (e.st == "old") } end
+    end
+  end
+  if #todo == 0 then S.macroPending = false return end
+  if InCombatLockdown() then S.macroPending = true return end
+  S.macroPending = false
+  WarlockDrainDB.macros = WarlockDrainDB.macros or {}
+  for _, t in ipairs(todo) do
+    local idx = GetMacroIndexByName(t.name)
+    if idx and idx > 0 then
+      local was = WarlockDrainDB.macros[t.name]
+      WarlockDrainDB.macros[t.name] = t.want                         -- (first: the game says UPDATE_MACROS while it edits)
+      if pcall(EditMacro, idx, t.name, nil, t.want) then
+        t.e.body, t.e.st = t.want, "ours"
+        if t.old then say(("your macro '%s' did nothing: the game does not let a macro click a button that runs a macro. It holds the casts itself now, and the addon keeps it up to date."):format(t.name)) end
+      else
+        WarlockDrainDB.macros[t.name] = was
+      end
+    end
+  end
+end
+
 ---------------------------------------------------------------- the buttons (secure: changes wait for the end of combat)
 local function MakeButton(name, template)
   local b = CreateFrame("Button", name, UIParent, template or "SecureActionButtonTemplate")
@@ -409,6 +577,7 @@ local function Refresh()
   S.modeM = (S.catM == "enemy") and ModeFor("mouseover") or default
   S.modeT = (S.catT == "enemy") and ModeFor("target") or default
   Apply()
+  SyncMacros()
   UpdateFace()
   UpdateHint()
 end
@@ -454,20 +623,24 @@ for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_
 ev:RegisterUnitEvent("UNIT_HEALTH", "target", "mouseover")
 ev:RegisterUnitEvent("UNIT_MAXHEALTH", "target", "mouseover")
 ev:RegisterUnitEvent("UNIT_PET", "player")
+pcall(ev.RegisterEvent, ev, "UPDATE_MACROS")                   -- (you changed a macro, or the addon did)
 
-local RegisterWithSuite, FixOldMacros
+local RegisterWithSuite
 ev:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_LOGIN" then
     local p = WarlockDrainDB.pos
     if p and not InCombatLockdown() then btn:ClearAllPoints(); btn:SetPoint(p[1], UIParent, p[2], p[3], p[4]) end
     ClearSpells()
     RegisterWithSuite()
+    ScanMacros()
     Refresh()
   elseif event == "SPELLS_CHANGED" or event == "PLAYER_LEVEL_UP" then
     ClearSpells(); Refresh()
   elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then
-    Refresh()
-    FixOldMacros()                                             -- (macros cannot be changed in a fight: it waits for the end of it)
+    ScanMacros()
+    Refresh()                                                  -- (the macros can not be changed in a fight: they are written when it ends)
+  elseif event == "UPDATE_MACROS" then
+    ScanMacros()                                               -- (a macro that you changed is left alone from now on)
   elseif (event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH") and InCombatLockdown() then
     UpdateHint()                                               -- (in a fight the button is not changed: only the badge keeps up)
   else
@@ -528,73 +701,20 @@ local function MakeMacro(macroName, body)
   return true
 end
 
--- The click line of the macros. A bare "/click Name" is a button RELEASE for the game, and the game's secure buttons act on the half of
--- the click that matches "cast on key press" (the CVar ActionButtonUseKeyDown, locked on in WoW Forever): a button that acts on the
--- press ignores the release, and the macro does nothing at all. "LeftButton 1" is a press, "LeftButton 0" a release.
-local function ClickLine(buttonName)
-  local down = true
-  if GetCVarBool then
-    local v = GetCVarBool("ActionButtonUseKeyDown")
-    if v ~= nil then down = v and true or false end
-  end
-  return "/click " .. buttonName .. " LeftButton " .. (down and "1" or "0")
-end
-
-local OURMACROS = {                                            -- macro name, the button it clicks, the spell its icon shows
-  { "SmartDrain", "WarlockDrainButton",     "life" },
-  { "DrainSoul",  "WarlockDrainSoulButton", "soul" },
-  { "DrainLife",  "WarlockDrainLifeButton", "life" },
-}
-
+-- "/wd macro" and the button on the page: makes the three macros (or writes the ones with these names again) with what they should say now.
+-- From then on the addon keeps them up to date (SyncMacros), as long as you do not change them yourself.
 local function MakeMacros()
+  if InCombatLockdown() then say("can't create macros in combat.") return end
+  WarlockDrainDB.macros = WarlockDrainDB.macros or {}
   local ok = true
   for _, m in ipairs(OURMACROS) do
-    if not MakeMacro(m[1], "#showtooltip " .. Spell(m[3]).name .. "\n" .. ClickLine(m[2])) then ok = false end
+    local body = MacroFor(m[2])
+    local was = WarlockDrainDB.macros[m[1]]
+    WarlockDrainDB.macros[m[1]] = body                              -- (first: the game says UPDATE_MACROS while it edits)
+    if not MakeMacro(m[1], body) then WarlockDrainDB.macros[m[1]] = was; ok = false end
   end
-  if ok then say("macros 'SmartDrain', 'DrainSoul' and 'DrainLife' are ready - drag them from /macro onto your action bar.") end
-end
-
-local function MacroBody(idx)
-  if GetMacroBody then return GetMacroBody(idx) end
-  if GetMacroInfo then local _, _, body = GetMacroInfo(idx); return body end
-end
-
--- the state of one of our macros: nil (not made), "ok", "old" (its click line has no 'LeftButton 1/0': the game ignores it) or "other"
-local function MacroState(m)
-  local idx = GetMacroIndexByName and GetMacroIndexByName(m[1])
-  if not idx or idx < 1 then return nil end
-  local body = MacroBody(idx)
-  if type(body) ~= "string" then return "other" end
-  local sawOurs
-  for line in (body .. "\n"):gmatch("(.-)\n") do
-    local name, rest = line:match("^%s*/click%s+(%S+)%s*(.-)%s*$")
-    if name and name:lower() == m[2]:lower() then
-      if rest == "" then return "old" end
-      sawOurs = true
-    end
-  end
-  return sawOurs and "ok" or "other"
-end
-
--- Macros made by version 1.0.0 say "/click WarlockDrainButton" and nothing more, and do nothing in the game. This makes that one line
--- right in the macros of this addon (by name, and only a line that is exactly the bare click) and leaves everything else in them alone.
-FixOldMacros = function()
-  if not (GetMacroIndexByName and EditMacro) then return end
-  if InCombatLockdown() then S.macroFix = true return end
-  S.macroFix = false
-  for _, m in ipairs(OURMACROS) do
-    if MacroState(m) == "old" then
-      local idx = GetMacroIndexByName(m[1])
-      local out = {}
-      for line in (MacroBody(idx) .. "\n"):gmatch("(.-)\n") do
-        local name, rest = line:match("^%s*/click%s+(%S+)%s*(.-)%s*$")
-        if name and name:lower() == m[2]:lower() and rest == "" then line = ClickLine(m[2]) end
-        out[#out + 1] = line
-      end
-      EditMacro(idx, m[1], nil, table.concat(out, "\n"))
-      say(("your macro '%s' had a click the game ignores: its /click line now says LeftButton %s."):format(m[1], ClickLine(m[2]):sub(-1)))
-    end
-  end
+  ScanMacros()
+  if ok then say("macros 'SmartDrain', 'DrainSoul' and 'DrainLife' are ready - drag them from /macro onto your action bar. The addon keeps them up to date when you are not in combat.") end
 end
 
 RegisterWithSuite = function()
@@ -605,7 +725,7 @@ RegisterWithSuite = function()
       label = "Drain button and keys",
       help = "Off: the button is hidden and the three keys (and macros) do nothing. Your settings and key bindings are kept.",
       get = Enabled, set = SetEnabled,
-      note = function() if S.pending then return "changes when combat ends" end end,
+      note = function() if S.pending or S.macroPending then return "changes when combat ends" end end,
     },
     icon = "Interface\\Icons\\Spell_Shadow_LifeDrain02", version = Version(),
     notes = "One key for Drain Life, Drain Soul and Health Funnel. Your own demon (targeted or under the mouse): Health Funnel. An enemy: Drain Soul when its health is below the percentage you set, otherwise Drain Life. A SOUL badge lights up when the unit is below that percentage, and Shift / Ctrl (or two extra keys) pick the other drain in one press.",
@@ -631,6 +751,7 @@ RegisterWithSuite = function()
       { type = "button", label = "Reset position", func = ResetPosition },
       { type = "header", label = "Keys" },
       { type = "text", label = "Bind keys under Esc > Options > Keybindings > AddOns > Warlock Drain, or create the three action bar macros below. Shift+click on the button (or on a key bound to Shift) casts Drain Soul, Ctrl+click Drain Life, right click Health Funnel on your demon." },
+      { type = "text", label = "The macros hold the casts themselves (the game does not let a macro run a button), and the addon writes them again when your target changes, outside of combat. A macro has room for 255 characters, so it can leave out an extra of the keys; /wd debug says which." },
       { type = "button", label = "Create macros", width = 170, func = MakeMacros },
     },
   })
@@ -676,11 +797,19 @@ SlashCmdList["WARLOCKDRAIN"] = function(msg)
         InCombatLockdown() and "yes" or "no", S.pending and "yes" or "no"))
     say(("SOUL badge: health curves %s%s   group filter noparty,noraid: %s"):format(EngineOK() and "available" or "not available",
         engine.gateBroken and " (the game ignored the answer)" or "", S.filter and "used" or "not used"))
-    say(("cast on key press (ActionButtonUseKeyDown): %s"):format(tostring(GetCVar and GetCVar("ActionButtonUseKeyDown"))))
     for _, m in ipairs(OURMACROS) do
-      local st = MacroState(m)
-      say(("action bar macro %s: %s"):format(m[1], st == nil and "not made (/wd macro makes it)" or st == "ok" and "ok (" .. ClickLine(m[2]) .. ")"
-          or st == "old" and "its /click line has no LeftButton 1, the game ignores it (/wd macro repairs it)" or "changed by you, not checked"))
+      local e = S.mstate and S.mstate[m[1]]
+      local text
+      if not e then text = "not made (/wd macro makes it)"
+      elseif e.st == "ours" then
+        local want, left, fits = MacroFor(m[2])
+        text = ("ok, %d of %d characters%s"):format(#e.body, MACRO_MAX, #left > 0 and ("; left out to fit: " .. table.concat(left, ", ")) or "")
+        if not fits then text = ("does not fit in %d characters, even in its shortest form (the spell names are too long): it does nothing"):format(MACRO_MAX) end
+        if Norm(want) ~= Norm(e.body) then text = text .. (InCombatLockdown() and "; it changes when the fight ends" or "; it is written again at the next change") end
+      elseif e.st == "old" then text = "an old macro that clicks a button (the game does not run that); the addon writes it new when you are not in combat"
+      else text = "changed by you, left alone (/wd macro writes it new)" end
+      say(("action bar macro %s: %s"):format(m[1], text))
+      if e then say("\n" .. e.body) end
     end
     for _, k in ipairs({ "auto", "soul", "life", "funnel" }) do
       local t = S.macro and S.macro[k]

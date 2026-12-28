@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Warlock Drain
 ## Notes: One button for Drain Life, Drain Soul and Health Funnel. Your own demon (target or under the mouse): Health Funnel. An enemy: Drain Soul below a health percentage you set, otherwise Drain Life. Warlocks only.
-## Version: 1.0.1
+## Version: 1.0.2
 ## Group: MageSuite
 ## IconTexture: Interface\Icons\Spell_Shadow_LifeDrain02
 ## OptionalDeps: MageSuite
