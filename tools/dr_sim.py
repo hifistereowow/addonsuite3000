@@ -127,15 +127,16 @@ function UnitHealthPercent(unit, usePredicted, curve)
 end
 
 ---------------------------------------------------------------- spells
--- the three drains, then the curses of WoW Forever (Curse of Agony / Doom are Banes there; Curse of Shadow is gone)
+-- the three drains, then the curses of WoW Forever (Curse of Agony / Doom are Banes there; Curse of Shadow is gone) and Corruption
 NAMES = { life = "Drain Life", soul = "Drain Soul", funnel = "Health Funnel",
           agony = "Bane of Agony", weakness = "Curse of Weakness", recklessness = "Curse of Recklessness", elements = "Curse of the Elements",
-          tongues = "Curse of Tongues", doom = "Bane of Doom", exhaustion = "Curse of Exhaustion", havoc = "Bane of Havoc" }
+          tongues = "Curse of Tongues", doom = "Bane of Doom", exhaustion = "Curse of Exhaustion", havoc = "Bane of Havoc", corruption = "Corruption" }
 local RANKS = { life = { 689, 699, 709, 7651, 11699, 11700 }, soul = { 1120, 8288, 8289, 11675 }, funnel = { 755, 3698, 3699, 3700, 11693, 11694, 11695 },
                 agony = { 980, 1014, 6217, 11711, 11712, 11713 }, weakness = { 702, 1108, 6205, 7646, 11707, 11708 }, recklessness = { 704, 7658, 7659, 11717 },
-                elements = { 1490, 11721, 11722 }, tongues = { 1714, 11719 }, doom = { 603 }, exhaustion = { 18223 }, havoc = { 700100 } }
+                elements = { 1490, 11721, 11722 }, tongues = { 1714, 11719 }, doom = { 603 }, exhaustion = { 18223 }, havoc = { 700100 },
+                corruption = { 172, 6222, 6223, 7648, 11671, 11672, 25311 } }
 KNOWN = { life = true, soul = true, funnel = true,                   -- which spells the warlock has learned (every rank id counts)
-          agony = true, weakness = true, recklessness = true, elements = true, tongues = true, doom = true, exhaustion = true, havoc = true }
+          agony = true, weakness = true, recklessness = true, elements = true, tongues = true, doom = true, exhaustion = true, havoc = true, corruption = true }
 KNOWN_RANK = nil                                                     -- { life = 11700 }: only that id is in the spellbook
 NEWID = {}                                                           -- { elements = 700001 }: the warlock knows that spell under an id that no list of the addon has (a new rank): only its name finds it
 local function keyOf(id)

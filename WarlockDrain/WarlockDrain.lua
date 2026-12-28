@@ -18,8 +18,8 @@
 --     a curve ("below this share: 1, above: 0") and the hidden answer goes straight into the alpha of a frame. The addon never
 --     sees the health, and it never decides anything in combat from it.
 -- The ON/OFF button on the page (and /wd on|off): off = the button is hidden and the keys do nothing.
--- Curse macros: the page (and /wd curses) can make a macro for each warlock curse you know. Each one curses the unit under the mouse
--- when that is an enemy, otherwise your target. They are plain macros: the game keeps them and they work without this addon.
+-- Curse macros: the page (and /wd curses) can make a macro for each warlock curse you know, and one for Corruption. Each one casts on the
+-- unit under the mouse when that is an enemy, otherwise on your target. They are plain macros: the game keeps them and they work without this addon.
 
 -- (key binding texts are defined for every class: the key binding screen lists them for everybody)
 BINDING_HEADER_WARLOCKDRAIN = "Warlock Drain"
@@ -720,7 +720,8 @@ local function MakeMacros()
 end
 
 ---------------------------------------------------------------- curse macros
--- A macro for each warlock curse that hits the unit under the mouse (when that is an enemy) or else your target:
+-- A macro for each warlock curse (and for Corruption, which is no curse but is cast the same way) that hits the unit under the mouse
+-- (when that is an enemy) or else your target:
 --     #showtooltip Bane of Agony
 --     /cast [@mouseover,harm,nodead][] Bane of Agony
 -- "[]" has no conditions: it is the fallback, your target (and when that is not an enemy either, the game says so itself).
@@ -737,6 +738,9 @@ local CURSES = {
   { key = "doom",         macro = "BaneDoom",      label = "Bane of Doom",           names = { "Bane of Doom", "Curse of Doom" },   ids = { 603 } },
   { key = "exhaustion",   macro = "CurseExhaust",  label = "Curse of Exhaustion",    names = { "Curse of Exhaustion" },             ids = { 18223 } },
   { key = "havoc",        macro = "BaneHavoc",     label = "Bane of Havoc",          names = { "Bane of Havoc" },                   ids = {} },
+  -- (not a curse, but a warlock puts it on the unit under the mouse the same way; the macro name says "Mouse" because a warlock is likely
+  --  to have a macro called "Corruption" already, and this addon writes the macros with its names again)
+  { key = "corruption",   macro = "CorruptionMouse", label = "Corruption",           names = { "Corruption" },                      ids = { 172, 6222, 6223, 7648, 11671, 11672, 25311 } },
 }
 local CURSE_ICON = "INV_MISC_QUESTIONMARK"            -- (the #showtooltip line puts the icon of the spell on the bar)
 
@@ -828,11 +832,11 @@ local function MakeCurseMacros(which)
   if #failed > 0 then parts[#parts + 1] = "the game refused " .. List(failed) .. (firstError and (" (" .. tostring(firstError) .. ")") or "") end
   if #parts > 0 then say("curse macros: " .. table.concat(parts, "; ") .. ".") end
   if #unknown > 0 then
-    if #parts == 0 and not only then say("you have not learned any curse yet.")
+    if #parts == 0 and not only then say("you have not learned any curse or Corruption yet.")
     else say("not learned yet: " .. List(unknown) .. ".") end
   end
   if #made + #again > 0 then
-    say("drag them from /macro onto your action bar. Each one curses the unit under the mouse when that is an enemy, otherwise your target.")
+    say("drag them from /macro onto your action bar. Each one casts on the unit under the mouse when that is an enemy, otherwise on your target.")
   end
 end
 
@@ -866,9 +870,9 @@ RegisterWithSuite = function()
       note = function() if S.pending or S.macroPending then return "changes when combat ends" end end,
     },
     icon = "Interface\\Icons\\Spell_Shadow_LifeDrain02", version = Version(),
-    notes = "One key for Drain Life, Drain Soul and Health Funnel. Your own demon (targeted or under the mouse): Health Funnel. An enemy: Drain Soul when its health is below the percentage you set, otherwise Drain Life. A SOUL badge lights up when the unit is below that percentage, and Shift / Ctrl (or two extra keys) pick the other drain in one press. The page also makes macros for your curses that hit the unit under the mouse.",
+    notes = "One key for Drain Life, Drain Soul and Health Funnel. Your own demon (targeted or under the mouse): Health Funnel. An enemy: Drain Soul when its health is below the percentage you set, otherwise Drain Life. A SOUL badge lights up when the unit is below that percentage, and Shift / Ctrl (or two extra keys) pick the other drain in one press. The page also makes macros for your curses and Corruption that hit the unit under the mouse.",
     commands = { "/wd  - status and help", "/wd on | off", "/wd threshold 10  - Drain Soul below this health (0 = never)", "/wd mouse on | off  - the unit under the mouse first",
-                 "/wd guard on | off  - do not restart a running drain", "/wd unlock | lock  - move the button", "/wd macro  - create the three macros", "/wd curses  - create the curse macros (mouseover first)", "/wd debug  - what the game tells the addon" },
+                 "/wd guard on | off  - do not restart a running drain", "/wd unlock | lock  - move the button", "/wd macro  - create the three macros", "/wd curses  - create the curse and Corruption macros (mouseover first)", "/wd debug  - what the game tells the addon" },
     options = {
       { type = "header", label = "Drain Soul" },
       { type = "stepper", label = "Drain Soul when the enemy is below", min = 0, max = MAX_THRESHOLD, step = 1, fmt = "%d%%",
@@ -892,9 +896,9 @@ RegisterWithSuite = function()
       { type = "text", label = "The macros hold the casts themselves (the game does not let a macro run a button), and the addon writes them again when your target changes, outside of combat. A macro has room for 255 characters, so it can leave out an extra of the keys; /wd debug says which." },
       { type = "button", label = "Create macros", width = 170, func = MakeMacros },
       { type = "header", label = "Curse macros" },
-      { type = "text", label = "Macros for your warlock curses. Each one curses the unit under the mouse when that is an enemy, otherwise your target (in WoW Forever the damaging curses are called Banes: Bane of Agony, Bane of Doom, Bane of Havoc). Drag them from /macro onto your action bar. They are plain macros: they work without this addon, and the button only makes the ones for the curses you have learned, so press it again after you learn another." },
+      { type = "text", label = "Macros for your warlock curses and for Corruption. Each one casts on the unit under the mouse when that is an enemy, otherwise on your target (in WoW Forever the damaging curses are called Banes: Bane of Agony, Bane of Doom, Bane of Havoc). Drag them from /macro onto your action bar. They are plain macros: they work without this addon, and the button only makes the ones for the spells you have learned, so press it again after you learn another." },
       { type = "button", label = "Create curse macros", width = 190, func = function() MakeCurseMacros() end,
-        tip = "Makes BaneAgony, CurseWeakness, CurseReckless, CurseElements, CurseTongues, BaneDoom, CurseExhaust and BaneHavoc, for the curses you know. A macro with one of these names is written again. /wd curses agony makes just one." },
+        tip = "Makes BaneAgony, CurseWeakness, CurseReckless, CurseElements, CurseTongues, BaneDoom, CurseExhaust, BaneHavoc and CorruptionMouse, for the spells you know. A macro with one of these names is written again. /wd curses agony (or corruption) makes just one." },
     },
   })
 end
@@ -967,7 +971,7 @@ SlashCmdList["WARLOCKDRAIN"] = function(msg)
     say("/wd mouse on | off  - the unit under the mouse first (now " .. YnOpt(Opt("hover", true)) .. ")   /wd guard on | off  - do not restart a running drain (now " .. YnOpt(Opt("guard", true)) .. ")")
     say("/wd unlock | lock  - move the button   /wd reset  - reset its position   /wd show on | off")
     say("/wd macro  - create the macros SmartDrain, DrainSoul, DrainLife   /wd debug  - what the game tells the addon")
-    say("/wd curses  - create a macro for each curse you know: the unit under the mouse first, then your target (/wd curses agony: just one)")
+    say("/wd curses  - create a macro for each curse you know, and for Corruption: the unit under the mouse first, then your target (/wd curses agony: just one)")
     say("Shift+click: Drain Soul. Ctrl+click: Drain Life. Right click: Health Funnel on your demon. Keys: Esc > Options > Keybindings > AddOns.")
   end
 end
