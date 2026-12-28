@@ -12,6 +12,7 @@
   J. the page in Addon Suite 3000, the slash commands, the macros, the key bindings
   K. nothing private, no hidden number touched, 600 random steps against a small model (the macros on the bar are compared with the keys)
   L. the macros on the action bar: the game does not let a macro click a button that runs a macro, so the macros hold the casts themselves (255 characters)
+  M. the curse macros (WoW Forever: Banes and Curses): one macro per curse you know, the unit under the mouse first, found by id or by name
 
     python tools/tests_drain.py
 """
@@ -934,6 +935,203 @@ check('K: 600 random steps (%d key presses): one cast per press, the demon only 
       'and the three action bar macros cast what the three keys cast, in a fight too' % steps, not bad, bad[:3])
 check('K: ... no macro was written in a fight (the game refuses it), and the walk wrote macros only when something changed',
       val(sim, "COMBAT_EDITS") == 0 and 3 < edits(sim) < 400, (val(sim, "COMBAT_EDITS"), edits(sim)))
+
+
+# ====================================================================================================== M. the curse macros
+# A macro for each warlock curse: the unit under the mouse when that is an enemy, otherwise the target. WoW Forever calls the damaging
+# curses Banes (Curse of Agony -> Bane of Agony, Curse of Doom -> Bane of Doom; Curse of Shadow is gone; Bane of Havoc is a talent).
+CURSE_MACROS = ['BaneAgony', 'CurseWeakness', 'CurseReckless', 'CurseElements', 'CurseTongues', 'BaneDoom', 'CurseExhaust', 'BaneHavoc']
+CURSE_SPELLS = ['Bane of Agony', 'Curse of Weakness', 'Curse of Recklessness', 'Curse of the Elements', 'Curse of Tongues', 'Bane of Doom',
+                'Curse of Exhaustion', 'Bane of Havoc']
+
+
+def cbody(spell):
+    return '#showtooltip %s\n/cast [@mouseover,harm,nodead][] %s' % (spell, spell)
+
+
+def curses(extra='', **kw):
+    sim = build(world_extra=extra, **kw)
+    sim.run("CHAT = {}")
+    return sim
+
+
+# --- the rule "[]" of the simulation: the second clause has no conditions, so it is the fallback
+sim = curses()
+sim.run("SETTARGET(ENEMY(900)); HOVER(nil)")
+check('M: the simulation: "[@mouseover,harm,nodead][]" with nothing under the mouse falls back to the target',
+      sim.run("return SPELLED(RUNMACRO(%r))" % cbody('Bane of Agony')) == 'Bane of Agony@target', sim.run("return SPELLED(RUNMACRO(%r))" % cbody('Bane of Agony')))
+
+# --- /wd curses makes one macro for each curse you know
+sim = curses()
+sim.run("SLASH('curses')")
+ms = macros(sim)
+check('M: /wd curses makes the eight macros, each named so that it fits in 16 characters', sorted(ms) == sorted(CURSE_MACROS) and all(len(n) <= 16 for n in ms), sorted(ms))
+check('M: ... each one has #showtooltip and ONE /cast: the unit under the mouse when it is an enemy, else the target (no /click, no secret, under 255 characters)',
+      all(ms[m] == cbody(sp) for m, sp in zip(CURSE_MACROS, CURSE_SPELLS)) and all(len(b) <= 255 and '/click' not in b for b in ms.values()), ms)
+check('M: ... they are character macros', all(m['perChar'] for m in tolua(sim.run("return MACROS"))))
+check('M: ... the chat lists what was made and says what to do with the macros',
+      said(sim, 'curse macros: made BaneAgony, CurseWeakness') and said(sim, 'drag them from /macro') and not said(sim, 'not learned'), say(sim))
+check('M: ... the three drain macros are not made by this (they have their own button)', not any(n in ms for n in NAMES3))
+check('M: ... nothing hidden was touched and nothing protected was called', misuse(sim) == 0 and not violations(sim))
+
+# --- what they do on the action bar
+sim = curses()
+sim.run("SLASH('curses')")
+sim.run("SETTARGET(ENEMY(900)); HOVER(ENEMY(700))")
+check('M: the macro on the bar curses the enemy under the mouse', bar(sim, 'BaneAgony') == 'Bane of Agony@mouseover', bar(sim, 'BaneAgony'))
+sim.run("HOVER(nil)")
+check('M: ... with nothing under the mouse it curses the target', bar(sim, 'BaneAgony') == 'Bane of Agony@target', bar(sim, 'BaneAgony'))
+sim.run("HOVER(FRIEND(true))")
+check('M: ... with a friendly unit under the mouse it curses the target (never the friend)', bar(sim, 'CurseWeakness') == 'Curse of Weakness@target', bar(sim, 'CurseWeakness'))
+sim.run("HOVER(PETREC())")
+check('M: ... with your own demon under the mouse it curses the target (never the demon)', bar(sim, 'CurseTongues') == 'Curse of Tongues@target', bar(sim, 'CurseTongues'))
+sim.run("HOVER({ kind = 'enemy', hp = 0, max = 1000, dead = true })")
+check('M: ... with a dead enemy under the mouse it curses the target', bar(sim, 'BaneDoom') == 'Bane of Doom@target', bar(sim, 'BaneDoom'))
+sim.run("HOVER(ENEMY(500)); SETTARGET(nil)")
+check('M: ... with no target at all it still curses the enemy under the mouse', bar(sim, 'CurseElements') == 'Curse of the Elements@mouseover', bar(sim, 'CurseElements'))
+sim.run("HOVER(nil); SETTARGET(nil)")
+check('M: ... with nothing under the mouse and no target the game is asked (and says no target)', bar(sim, 'CurseReckless') == 'Curse of Recklessness@target!no target', bar(sim, 'CurseReckless'))
+sim.run("SETTARGET(FRIEND(false)); HOVER(nil)")
+check('M: ... a friendly target is refused by the game, not by the macro', bar(sim, 'CurseExhaust') == 'Curse of Exhaustion@target!invalid target', bar(sim, 'CurseExhaust'))
+sim.run("SETTARGET(ENEMY(900)); HOVER(ENEMY(700))")
+check('M: ... every one of the eight does the same', all(bar(sim, m) == '%s@mouseover' % sp for m, sp in zip(CURSE_MACROS, CURSE_SPELLS)),
+      [bar(sim, m) for m in CURSE_MACROS])
+check('M: ... the curse macros never touch the drain buttons or their macros (no /click, nothing cast but the curse)', val(sim, "CHAIN_BLOCKED") == 0)
+
+# --- a second press: nothing is made twice
+sim = curses()
+sim.run("SLASH('curses')")
+n1, e1 = val(sim, "#MACROS"), edits(sim)
+sim.run("CHAT = {}; SLASH('curses')")
+check('M: pressing it again makes no more macros and writes none again; the chat says they are right', val(sim, "#MACROS") == n1 == 8 and edits(sim) == e1 and said(sim, 'already right: BaneAgony'), (val(sim, "#MACROS"), edits(sim), e1, say(sim)))
+check('M: ... and it does not say to drag them again (nothing new)', not said(sim, 'drag them'))
+
+# --- a macro with one of the names that says something else is written again
+sim = curses()
+sim.run("CreateMacro('CurseTongues', 'x', '/cast Fireball', true); EDITS = 0; CHAT = {}; SLASH('curses')")
+ms = macros(sim)
+check('M: a macro that has one of the names but says something else is written again (and counted as written again)',
+      ms['CurseTongues'] == cbody('Curse of Tongues') and said(sim, 'written again: CurseTongues') and val(sim, "#MACROS") == 8, (ms.get('CurseTongues'), say(sim)))
+
+# --- only the curses you know
+sim = curses("KNOWN.weakness = false; KNOWN.tongues = false; KNOWN.havoc = false; KNOWN.exhaustion = false")
+sim.run("SLASH('curses')")
+ms = macros(sim)
+check('M: only the curses you have learned get a macro', sorted(ms) == sorted(['BaneAgony', 'CurseReckless', 'CurseElements', 'BaneDoom']), sorted(ms))
+check('M: ... the chat names the ones that are not learned yet', said(sim, 'not learned yet: Curse of Weakness, Curse of Tongues, Curse of Exhaustion, Bane of Havoc'), say(sim))
+sim = curses("for k in pairs(KNOWN) do KNOWN[k] = false end")
+sim.run("SLASH('curses')")
+check('M: no curse learned: no macro and it says so', val(sim, "#MACROS") == 0 and said(sim, 'you have not learned any curse yet'), say(sim))
+sim.run("KNOWN.agony = true; CHAT = {}; SLASH('curses')")
+check('M: ... after you learn one, the same button makes it', sorted(macros(sim)) == ['BaneAgony'], sorted(macros(sim)))
+
+# --- the spell is found by its name when no list of ids has it (a new rank in WoW Forever: Curse of the Elements at level 20)
+sim = curses("NEWID.elements = 700001; NEWID.havoc = 700002; NEWID.agony = 700003")
+sim.run("SLASH('curses')")
+ms = macros(sim)
+check('M: a spell whose id is in no list (a new rank) is found by its name: Elements, Havoc, Agony', ms.get('CurseElements') == cbody('Curse of the Elements') and ms.get('BaneHavoc') == cbody('Bane of Havoc') and ms.get('BaneAgony') == cbody('Bane of Agony'), sorted(ms))
+sim = curses("NEWID.elements = 700001; KNOWN.elements = false")
+sim.run("SLASH('curses')")
+check('M: ... and a spell you do not know is not found by its name either', 'CurseElements' not in macros(sim) and said(sim, 'Curse of the Elements'), sorted(macros(sim)))
+
+# --- other languages: the macro says what the game calls the spell
+sim = curses("NAMES.agony = 'Fluch der Pein'; NAMES.elements = 'Fluch der Elemente'")
+sim.run("SLASH('curses')")
+ms = macros(sim)
+check('M: in another language the macro uses the name of the game (found by the id)',
+      ms.get('BaneAgony') == '#showtooltip Fluch der Pein\n/cast [@mouseover,harm,nodead][] Fluch der Pein' and 'Fluch der Elemente' in ms.get('CurseElements', ''), ms.get('BaneAgony'))
+sim.run("SETTARGET(ENEMY(900)); HOVER(ENEMY(800))")
+check('M: ... and it works on the bar', bar(sim, 'BaneAgony') == 'Fluch der Pein@mouseover', bar(sim, 'BaneAgony'))
+
+# --- one curse: /wd curses agony, a part of the name, a word that is no curse, a word that fits two
+sim = curses()
+sim.run("SLASH('curses agony')")
+check('M: /wd curses agony makes only that macro', sorted(macros(sim)) == ['BaneAgony'], sorted(macros(sim)))
+sim.run("CHAT = {}; SLASH('curses reck')")
+check('M: ... the start of a name is enough', 'CurseReckless' in macros(sim) and len(macros(sim)) == 2, sorted(macros(sim)))
+sim.run("CHAT = {}; SLASH('curses e')")
+check('M: ... a start that fits two curses (elements, exhaustion) makes nothing and lists the names',
+      len(macros(sim)) == 2 and said(sim, 'there is no curse called') and said(sim, 'elements') and said(sim, 'exhaustion'), say(sim))
+sim.run("CHAT = {}; SLASH('curses fireball')")
+check('M: ... a word that is no curse makes nothing and lists the names', len(macros(sim)) == 2 and said(sim, "there is no curse called 'fireball'"), say(sim))
+sim.run("CHAT = {}; SLASH('curse doom')")
+check('M: ... /wd curse (one word) works too', 'BaneDoom' in macros(sim) and len(macros(sim)) == 3, sorted(macros(sim)))
+sim = curses("KNOWN.weakness = false")
+sim.run("SLASH('curses weakness')")
+check('M: ... one curse that is not learned: no macro, and it says so (not "no curse learned")', val(sim, "#MACROS") == 0 and said(sim, 'not learned yet: Curse of Weakness') and not said(sim, 'any curse'), say(sim))
+
+# --- a fight: the game does not allow it
+sim = curses()
+sim.run("COMBAT(true); SLASH('curses')")
+check('M: in combat nothing is made or written, and the chat says why', val(sim, "#MACROS") == 0 and val(sim, "COMBAT_EDITS") == 0 and said(sim, "can't create macros in combat"), say(sim))
+sim.run("COMBAT(false); CHAT = {}; SLASH('curses')")
+check('M: ... after the fight it works', val(sim, "#MACROS") == 8)
+
+# --- no free slot (18 per character)
+sim = curses()
+sim.run("for i = 1, 15 do CreateMacro('M' .. i, 'x', '/s hi', true) end; EDITS = 0; CHAT = {}; SLASH('curses')")
+ms = macros(sim)
+check('M: with 15 of 18 character slots used, three curse macros are made and the rest is named as without a slot',
+      val(sim, "#MACROS") == 18 and sum(1 for n in ms if n in CURSE_MACROS) == 3 and said(sim, 'no free character macro slot for') and said(sim, 'BaneHavoc'), (val(sim, "#MACROS"), say(sim)))
+sim.run("table.remove(MACROS, 15); table.remove(MACROS, 14); CHAT = {}; SLASH('curses')")
+check('M: ... and with two slots free again two more follow (five of eight)', sum(1 for n in macros(sim) if n in CURSE_MACROS) == 5 and val(sim, "#MACROS") == 18, sorted(macros(sim)))
+
+# --- the game refuses
+sim = curses()
+sim.run("local real = CreateMacro; CreateMacro = function(n, ...) if n == 'BaneDoom' then error('Interface action failed because of an AddOn') end return real(n, ...) end; CHAT = {}; SLASH('curses')")
+check('M: when the game refuses one macro the others are still made, and the chat names the refused one (no Lua error)',
+      len(macros(sim)) == 7 and 'BaneDoom' not in macros(sim) and said(sim, 'the game refused BaneDoom'), (sorted(macros(sim)), say(sim)))
+
+# --- the page, the switch, the other commands
+for style, dbx, lbl in (('firstclass', '', 'First Class'), ('miami', '', 'Miami'), ('firstclass', ', theme = false', 'Plain')):
+    sim = build(style=style, db=dbx)
+    sim.run("MageSuite.Open('WarlockDrain')")
+    items, ties = sim.dump()
+    texts = sim.run("local t = {}; for _, f in ipairs(REG) do if f._type == 'FontString' and f._text and f:IsVisible() then t[#t + 1] = f._text end end return t")
+    texts = list(texts.values()) if texts else []
+    check('M: [%s] the page has the Curse macros part and opens without overlaps' % lbl, not ties and any(t.lower() == 'curse macros' for t in texts) and any('Banes' in t for t in texts), (ties[:2], texts[-6:]))
+sim = curses()
+opts(sim)
+check('M: the page has the button, and it is after the drain macro button', val(sim, "OPT('Create curse macros') ~= nil and OPT('Create macros') ~= nil"))
+sim.run("OPT('Create curse macros').func()")
+check('M: the button makes the macros', sorted(macros(sim)) == sorted(CURSE_MACROS), sorted(macros(sim)))
+check('M: ... its tip names the macros', all(m in val(sim, "OPT('Create curse macros').tip") for m in CURSE_MACROS))
+sim = curses("WarlockDrainDB = { enabled = false }")
+sim.run("SLASH('curses')")
+check('M: the curse macros do not depend on the drain switch (plain macros: they work without the addon)', len(macros(sim)) == 8, sorted(macros(sim)))
+sim = curses()
+sim.run("SLASH('macro'); SLASH('curses')")
+check('M: the drain macros and the curse macros live side by side (11 macros) and the drain macros are still kept up to date',
+      len(macros(sim)) == 11 and all(n in macros(sim) for n in NAMES3), sorted(macros(sim)))
+sim.run("SETTARGET(ENEMY(30)); TICK()")
+check('M: ... a change of the target still writes the drain macros and leaves the curse macros as they were',
+      all(macros(sim)[m] == cbody(sp) for m, sp in zip(CURSE_MACROS, CURSE_SPELLS)), sorted(macros(sim)))
+
+# --- the chat commands
+sim = curses()
+sim.run("SLASH('')")
+check('M: /wd (help) mentions /wd curses', said(sim, '/wd curses'), say(sim))
+sim.run("CHAT = {}; SLASH('debug')")
+dbg = '\n'.join(say(sim))
+check('M: /wd debug: the curse macros are listed as not made', 'curse macros (/wd curses makes them): BaneAgony not made' in dbg and 'BaneHavoc not made' in dbg, dbg[-500:])
+sim.run("SLASH('curses'); CHAT = {}; SLASH('debug')")
+dbg = '\n'.join(say(sim))
+check('M: ... and as ok once made', 'BaneAgony ok' in dbg and 'BaneHavoc ok' in dbg and 'not made' not in dbg.split('curse macros')[1].split('\n')[0], dbg[-500:])
+sim.run("EditMacro(GetMacroIndexByName('BaneAgony'), 'BaneAgony', nil, '/cast Shadow Bolt'); CHAT = {}; SLASH('debug')")
+check('M: ... and as differing when you changed one', 'BaneAgony differs' in '\n'.join(say(sim)), '\n'.join(say(sim))[-300:])
+sim = curses("KNOWN.havoc = false")
+sim.run("SLASH('debug')")
+check('M: ... a curse you have not learned and have no macro for is not listed', 'BaneHavoc' not in '\n'.join(say(sim)).split('curse macros')[1].split('\n')[0], '\n'.join(say(sim))[-400:])
+check('M: the commands of the page list /wd curses', any('/wd curses' in c for c in tolua(sim.run("return MageSuite.registry.WarlockDrain.commands"))))
+
+# --- other classes: the addon does not load for them (nothing of this exists)
+sim = build(klass='MAGE', load=True)
+check('M: not a warlock: no slash command, no curse macro', val(sim, "SlashCmdList.WARLOCKDRAIN") is None and val(sim, "#MACROS") == 0)
+
+# --- nothing private
+src = open(ROOT + '/WarlockDrain/WarlockDrain.lua', encoding='utf-8').read()
+check('M: the curse part holds no hidden-value call, no health read and no key of a player', 'UnitHealth' not in src.split('curse macros')[1].split('RegisterWithSuite = function()')[0]
+      and not re.search(r'UnitName|GetRealmName|GetUnitName', src))
 
 print('\n%d passed, %d failed' % (passed, failed))
 sys.exit(1 if failed else 0)

@@ -127,14 +127,25 @@ function UnitHealthPercent(unit, usePredicted, curve)
 end
 
 ---------------------------------------------------------------- spells
-NAMES = { life = "Drain Life", soul = "Drain Soul", funnel = "Health Funnel" }
-local RANKS = { life = { 689, 699, 709, 7651, 11699, 11700 }, soul = { 1120, 8288, 8289, 11675 }, funnel = { 755, 3698, 3699, 3700, 11693, 11694, 11695 } }
-KNOWN = { life = true, soul = true, funnel = true }                  -- which spells the warlock has learned (every rank id counts)
+-- the three drains, then the curses of WoW Forever (Curse of Agony / Doom are Banes there; Curse of Shadow is gone)
+NAMES = { life = "Drain Life", soul = "Drain Soul", funnel = "Health Funnel",
+          agony = "Bane of Agony", weakness = "Curse of Weakness", recklessness = "Curse of Recklessness", elements = "Curse of the Elements",
+          tongues = "Curse of Tongues", doom = "Bane of Doom", exhaustion = "Curse of Exhaustion", havoc = "Bane of Havoc" }
+local RANKS = { life = { 689, 699, 709, 7651, 11699, 11700 }, soul = { 1120, 8288, 8289, 11675 }, funnel = { 755, 3698, 3699, 3700, 11693, 11694, 11695 },
+                agony = { 980, 1014, 6217, 11711, 11712, 11713 }, weakness = { 702, 1108, 6205, 7646, 11707, 11708 }, recklessness = { 704, 7658, 7659, 11717 },
+                elements = { 1490, 11721, 11722 }, tongues = { 1714, 11719 }, doom = { 603 }, exhaustion = { 18223 }, havoc = { 700100 } }
+KNOWN = { life = true, soul = true, funnel = true,                   -- which spells the warlock has learned (every rank id counts)
+          agony = true, weakness = true, recklessness = true, elements = true, tongues = true, doom = true, exhaustion = true, havoc = true }
 KNOWN_RANK = nil                                                     -- { life = 11700 }: only that id is in the spellbook
-local function keyOf(id) for k, ids in pairs(RANKS) do for _, i in ipairs(ids) do if i == id then return k end end end end
+NEWID = {}                                                           -- { elements = 700001 }: the warlock knows that spell under an id that no list of the addon has (a new rank): only its name finds it
+local function keyOf(id)
+  for k, ids in pairs(RANKS) do for _, i in ipairs(ids) do if i == id then return k end end end
+  for k, n in pairs(NEWID) do if n == id then return k end end
+end
 local function known(id)
   local k = keyOf(id)
   if not k or not KNOWN[k] then return false end
+  if NEWID[k] then return id == NEWID[k] end
   if KNOWN_RANK and KNOWN_RANK[k] then return KNOWN_RANK[k] == id end
   return true
 end
@@ -147,7 +158,7 @@ C_Spell = {
     if type(x) == "number" then local k = keyOf(x); if k then return info(x, NAMES[k]) end return nil end
     for k, n in pairs(NAMES) do
       if n == x and KNOWN[k] then
-        local id = (KNOWN_RANK and KNOWN_RANK[k]) or RANKS[k][1]
+        local id = NEWID[k] or (KNOWN_RANK and KNOWN_RANK[k]) or RANKS[k][1]
         return info(id, n)
       end
     end
@@ -280,6 +291,8 @@ COMBAT_EDITS = 0                                    -- how many times a macro wa
 MACRO_EVENTS = true                                 -- the game says UPDATE_MACROS while a macro is made or edited
 function CreateMacro(n, icon, body, perChar)
   if #body > 255 then error("macro too long") end
+  if #n > 16 then error("macro name too long") end
+  if #MACROS >= (MAX_MACROS or 138) then error("no free macro slot") end
   MACROS[#MACROS + 1] = { name = n, body = body, perChar = perChar }
   EDITS = EDITS + 1
   if MACRO_EVENTS then FIRE("UPDATE_MACROS") end

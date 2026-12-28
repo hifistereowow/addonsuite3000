@@ -18,6 +18,8 @@
 --     a curve ("below this share: 1, above: 0") and the hidden answer goes straight into the alpha of a frame. The addon never
 --     sees the health, and it never decides anything in combat from it.
 -- The ON/OFF button on the page (and /wd on|off): off = the button is hidden and the keys do nothing.
+-- Curse macros: the page (and /wd curses) can make a macro for each warlock curse you know. Each one curses the unit under the mouse
+-- when that is an enemy, otherwise your target. They are plain macros: the game keeps them and they work without this addon.
 
 -- (key binding texts are defined for every class: the key binding screen lists them for everybody)
 BINDING_HEADER_WARLOCKDRAIN = "Warlock Drain"
@@ -717,6 +719,142 @@ local function MakeMacros()
   if ok then say("macros 'SmartDrain', 'DrainSoul' and 'DrainLife' are ready - drag them from /macro onto your action bar. The addon keeps them up to date when you are not in combat.") end
 end
 
+---------------------------------------------------------------- curse macros
+-- A macro for each warlock curse that hits the unit under the mouse (when that is an enemy) or else your target:
+--     #showtooltip Bane of Agony
+--     /cast [@mouseover,harm,nodead][] Bane of Agony
+-- "[]" has no conditions: it is the fallback, your target (and when that is not an enemy either, the game says so itself).
+-- WoW Forever calls the damaging curses Banes (Curse of Agony and Curse of Doom became Bane of Agony and Bane of Doom; Curse of
+-- Shadow is gone) and some ranks are new, so a curse is found by the ids of the Classic ranks AND by its name; the macro gets the
+-- name the game itself uses. The macros are plain macros that the game keeps: they are written when you press the button (or
+-- /wd curses), out of combat, and nothing in them ever changes with the game, so the addon does not have to keep them up to date.
+local CURSES = {
+  { key = "agony",        macro = "BaneAgony",     label = "Bane of Agony",          names = { "Bane of Agony", "Curse of Agony" }, ids = { 980, 1014, 6217, 11711, 11712, 11713 } },
+  { key = "weakness",     macro = "CurseWeakness", label = "Curse of Weakness",      names = { "Curse of Weakness" },               ids = { 702, 1108, 6205, 7646, 11707, 11708 } },
+  { key = "recklessness", macro = "CurseReckless", label = "Curse of Recklessness",  names = { "Curse of Recklessness" },           ids = { 704, 7658, 7659, 11717 } },
+  { key = "elements",     macro = "CurseElements", label = "Curse of the Elements",  names = { "Curse of the Elements" },           ids = { 1490, 11721, 11722 } },
+  { key = "tongues",      macro = "CurseTongues",  label = "Curse of Tongues",       names = { "Curse of Tongues" },                ids = { 1714, 11719 } },
+  { key = "doom",         macro = "BaneDoom",      label = "Bane of Doom",           names = { "Bane of Doom", "Curse of Doom" },   ids = { 603 } },
+  { key = "exhaustion",   macro = "CurseExhaust",  label = "Curse of Exhaustion",    names = { "Curse of Exhaustion" },             ids = { 18223 } },
+  { key = "havoc",        macro = "BaneHavoc",     label = "Bane of Havoc",          names = { "Bane of Havoc" },                   ids = {} },
+}
+local CURSE_ICON = "INV_MISC_QUESTIONMARK"            -- (the #showtooltip line puts the icon of the spell on the bar)
+
+-- the name the game uses for this curse when you know it, or nil
+local function CurseSpell(c)
+  if not (C_Spell and C_Spell.GetSpellInfo) then return nil end
+  for _, id in ipairs(c.ids) do
+    if KnownId(id) then
+      local info = C_Spell.GetSpellInfo(id)
+      if type(info) == "table" and type(info.name) == "string" and info.name ~= "" then return info.name end
+      return c.names[1]
+    end
+  end
+  for _, n in ipairs(c.names) do
+    local info = C_Spell.GetSpellInfo(n)
+    if type(info) == "table" and type(info.name) == "string" and info.name ~= "" and info.spellID and KnownId(info.spellID) then return info.name end
+  end
+  return nil
+end
+
+local function CurseBody(spell)
+  return ("#showtooltip %s\n/cast [@mouseover,harm,nodead][] %s"):format(spell, spell)
+end
+
+-- "agony", "reck", "elements": a curse by its key or by the start of it (when only one curse starts that way)
+local function FindCurse(word)
+  local found
+  for _, c in ipairs(CURSES) do
+    if c.key == word then return c end
+    if word ~= "" and c.key:sub(1, #word) == word then
+      if found then return nil, true end
+      found = c
+    end
+  end
+  return found
+end
+
+local function CurseKeys()
+  local k = {}
+  for _, c in ipairs(CURSES) do k[#k + 1] = c.key end
+  return table.concat(k, ", ")
+end
+
+-- which = nil: every curse you know. Or the word of one curse (see FindCurse).
+local function MakeCurseMacros(which)
+  if InCombatLockdown() then say("can't create macros in combat.") return end
+  if not (CreateMacro and EditMacro and GetMacroIndexByName and GetNumMacros) then say("this game has no macro functions the addon can use.") return end
+  local only
+  if which and which ~= "" then
+    only = FindCurse(tostring(which):lower())
+    if not only then say(("there is no curse called '%s'. Curses: %s."):format(tostring(which), CurseKeys())) return end
+  end
+  local made, again, same, full, failed, unknown = {}, {}, {}, {}, {}, {}
+  local firstError
+  for _, c in ipairs(CURSES) do
+    if not only or only == c then
+      local spell = CurseSpell(c)
+      if not spell then
+        unknown[#unknown + 1] = c.label
+      else
+        local body = CurseBody(spell)
+        local idx = GetMacroIndexByName(c.macro)
+        if idx and idx > 0 then
+          if Norm(MacroBody(idx)) == Norm(body) then
+            same[#same + 1] = c.macro
+          else
+            local ok, err = pcall(EditMacro, idx, c.macro, nil, body)
+            if ok then again[#again + 1] = c.macro else failed[#failed + 1] = c.macro; firstError = firstError or err end
+          end
+        else
+          local _, numChar = GetNumMacros()
+          if (numChar or 0) >= (MAX_CHARACTER_MACROS or 18) then
+            full[#full + 1] = c.macro
+          else
+            local ok, err = pcall(CreateMacro, c.macro, CURSE_ICON, body, true)
+            if ok then made[#made + 1] = c.macro else failed[#failed + 1] = c.macro; firstError = firstError or err end
+          end
+        end
+      end
+    end
+  end
+  ScanMacros()
+  local function List(t) return table.concat(t, ", ") end
+  local parts = {}
+  if #made > 0 then parts[#parts + 1] = "made " .. List(made) end
+  if #again > 0 then parts[#parts + 1] = "written again: " .. List(again) end
+  if #same > 0 then parts[#parts + 1] = "already right: " .. List(same) end
+  if #full > 0 then parts[#parts + 1] = "no free character macro slot for " .. List(full) .. " (18 per character: delete one in /macro)" end
+  if #failed > 0 then parts[#parts + 1] = "the game refused " .. List(failed) .. (firstError and (" (" .. tostring(firstError) .. ")") or "") end
+  if #parts > 0 then say("curse macros: " .. table.concat(parts, "; ") .. ".") end
+  if #unknown > 0 then
+    if #parts == 0 and not only then say("you have not learned any curse yet.")
+    else say("not learned yet: " .. List(unknown) .. ".") end
+  end
+  if #made + #again > 0 then
+    say("drag them from /macro onto your action bar. Each one curses the unit under the mouse when that is an enemy, otherwise your target.")
+  end
+end
+
+-- one line for /wd debug
+local function CurseDebug()
+  local out = {}
+  for _, c in ipairs(CURSES) do
+    local spell = CurseSpell(c)
+    local idx = GetMacroIndexByName and GetMacroIndexByName(c.macro)
+    local has = idx and idx > 0
+    if spell or has then
+      local st
+      if not has then st = "not made"
+      elseif spell and Norm(MacroBody(idx)) == Norm(CurseBody(spell)) then st = "ok"
+      else st = "differs" end
+      out[#out + 1] = ("%s %s%s"):format(c.macro, st, spell and "" or " (curse not learned)")
+    end
+  end
+  if #out == 0 then return "no curse learned, no curse macro" end
+  return table.concat(out, ", ")
+end
+
 RegisterWithSuite = function()
   if not (MageSuite and MageSuite.Register) then return end
   MageSuite.Register("WarlockDrain", {
@@ -728,9 +866,9 @@ RegisterWithSuite = function()
       note = function() if S.pending or S.macroPending then return "changes when combat ends" end end,
     },
     icon = "Interface\\Icons\\Spell_Shadow_LifeDrain02", version = Version(),
-    notes = "One key for Drain Life, Drain Soul and Health Funnel. Your own demon (targeted or under the mouse): Health Funnel. An enemy: Drain Soul when its health is below the percentage you set, otherwise Drain Life. A SOUL badge lights up when the unit is below that percentage, and Shift / Ctrl (or two extra keys) pick the other drain in one press.",
+    notes = "One key for Drain Life, Drain Soul and Health Funnel. Your own demon (targeted or under the mouse): Health Funnel. An enemy: Drain Soul when its health is below the percentage you set, otherwise Drain Life. A SOUL badge lights up when the unit is below that percentage, and Shift / Ctrl (or two extra keys) pick the other drain in one press. The page also makes macros for your curses that hit the unit under the mouse.",
     commands = { "/wd  - status and help", "/wd on | off", "/wd threshold 10  - Drain Soul below this health (0 = never)", "/wd mouse on | off  - the unit under the mouse first",
-                 "/wd guard on | off  - do not restart a running drain", "/wd unlock | lock  - move the button", "/wd macro  - create the three macros", "/wd debug  - what the game tells the addon" },
+                 "/wd guard on | off  - do not restart a running drain", "/wd unlock | lock  - move the button", "/wd macro  - create the three macros", "/wd curses  - create the curse macros (mouseover first)", "/wd debug  - what the game tells the addon" },
     options = {
       { type = "header", label = "Drain Soul" },
       { type = "stepper", label = "Drain Soul when the enemy is below", min = 0, max = MAX_THRESHOLD, step = 1, fmt = "%d%%",
@@ -753,6 +891,10 @@ RegisterWithSuite = function()
       { type = "text", label = "Bind keys under Esc > Options > Keybindings > AddOns > Warlock Drain, or create the three action bar macros below. Shift+click on the button (or on a key bound to Shift) casts Drain Soul, Ctrl+click Drain Life, right click Health Funnel on your demon." },
       { type = "text", label = "The macros hold the casts themselves (the game does not let a macro run a button), and the addon writes them again when your target changes, outside of combat. A macro has room for 255 characters, so it can leave out an extra of the keys; /wd debug says which." },
       { type = "button", label = "Create macros", width = 170, func = MakeMacros },
+      { type = "header", label = "Curse macros" },
+      { type = "text", label = "Macros for your warlock curses. Each one curses the unit under the mouse when that is an enemy, otherwise your target (in WoW Forever the damaging curses are called Banes: Bane of Agony, Bane of Doom, Bane of Havoc). Drag them from /macro onto your action bar. They are plain macros: they work without this addon, and the button only makes the ones for the curses you have learned, so press it again after you learn another." },
+      { type = "button", label = "Create curse macros", width = 190, func = function() MakeCurseMacros() end,
+        tip = "Makes BaneAgony, CurseWeakness, CurseReckless, CurseElements, CurseTongues, BaneDoom, CurseExhaust and BaneHavoc, for the curses you know. A macro with one of these names is written again. /wd curses agony makes just one." },
     },
   })
 end
@@ -789,6 +931,8 @@ SlashCmdList["WARLOCKDRAIN"] = function(msg)
     ResetPosition()
   elseif cmd == "macro" then
     MakeMacros()
+  elseif cmd == "curses" or cmd == "curse" then
+    MakeCurseMacros(a)
   elseif cmd == "debug" then
     Refresh()
     say(("spells: Drain Life %s, Drain Soul %s, Health Funnel %s"):format(Known("life") and "known" or "not learned", Known("soul") and "known" or "not learned", Known("funnel") and "known" or "not learned"))
@@ -811,6 +955,7 @@ SlashCmdList["WARLOCKDRAIN"] = function(msg)
       say(("action bar macro %s: %s"):format(m[1], text))
       if e then say("\n" .. e.body) end
     end
+    say("curse macros (/wd curses makes them): " .. CurseDebug())
     for _, k in ipairs({ "auto", "soul", "life", "funnel" }) do
       local t = S.macro and S.macro[k]
       say(k .. " key: " .. (t and ("\n" .. t) or "nothing to cast"))
@@ -822,6 +967,7 @@ SlashCmdList["WARLOCKDRAIN"] = function(msg)
     say("/wd mouse on | off  - the unit under the mouse first (now " .. YnOpt(Opt("hover", true)) .. ")   /wd guard on | off  - do not restart a running drain (now " .. YnOpt(Opt("guard", true)) .. ")")
     say("/wd unlock | lock  - move the button   /wd reset  - reset its position   /wd show on | off")
     say("/wd macro  - create the macros SmartDrain, DrainSoul, DrainLife   /wd debug  - what the game tells the addon")
+    say("/wd curses  - create a macro for each curse you know: the unit under the mouse first, then your target (/wd curses agony: just one)")
     say("Shift+click: Drain Soul. Ctrl+click: Drain Life. Right click: Health Funnel on your demon. Keys: Esc > Options > Keybindings > AddOns.")
   end
 end
