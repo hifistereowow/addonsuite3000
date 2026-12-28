@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Mage Wand
-## Notes: Right click a hostile monster to target it and start shooting with your wand.
-## Version: 1.2.2
+## Notes: Right click a hostile monster to target it and start shooting with your wand. For mage, priest and warlock.
+## Version: 1.3.0
 ## Group: MageSuite
 ## IconTexture: Interface\Icons\INV_Wand_07
 ## OptionalDeps: MageSuite

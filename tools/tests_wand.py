@@ -404,6 +404,56 @@ cmds = [str(c) for c in page['commands'].values()]
 check('the commands list has /mw camera and /mw target', '/mw camera on|off' in cmds and '/mw target on|off' in cmds, cmds)
 check('... and /mw debug', any(c.startswith('/mw debug on|off') for c in cmds), cmds)
 
+# ------------------------------------------------------------------ which classes get the wand
+# (the wand is for every class that can use one: mage, priest, warlock. Any other class: the file loads nothing at all)
+def as_class(cls, suite=True):
+    """A fresh game with a character of this class (None: the game gives no class); the addon file is loaded, then the login event fires."""
+    sim = Sim(bundle='9.9.9')
+    sim.run(STUBS)
+    sim.run("PLAYER_CLASS = %s" % (("'%s'" % cls) if cls else 'nil'))
+    if suite:
+        sim.run("SUITE = {}; MageSuite = { Register = function(name, def) SUITE[name] = def end }")
+    sim.run("N0 = #ALL")
+    sim.load(WAND)
+    sim.run("for i = N0 + 1, #ALL do local f = ALL[i]; if f._scripts and f._scripts.OnEvent then f:Fire('OnEvent', 'PLAYER_LOGIN') end end")
+    return sim
+
+
+src = open(WAND, encoding='utf-8').read()
+gate = re.search(r'WAND_CLASSES\s*=\s*\{([^}]*)\}', src)
+names = sorted(re.findall(r'([A-Z]+)\s*=\s*true', gate.group(1))) if gate else []
+check('the class list in the file is exactly mage, priest, warlock', names == ['MAGE', 'PRIEST', 'WARLOCK'], names)
+check('... and no other class check is left in the file', len(re.findall(r'UnitClass', src)) == 1, re.findall(r'.*UnitClass.*', src))
+
+for cls in ('MAGE', 'PRIEST', 'WARLOCK'):
+    sim = as_class(cls)
+    check('%s: the wand button and the state driver exist' % cls, bool(sim.run("return MageWandButton ~= nil and MageWandDriver ~= nil")))
+    check('%s: the driver watches the hostile monster under the mouse' % cls, sim.run("return DRIVERS.wand") == '[@mouseover,harm,nodead] on; off')
+    check('%s: the macro targets, then casts the wand' % cls, sim.run("return MageWandButton._attr.macrotext") == '/target [@mouseover,harm,nodead]\n/cast !Shoot')
+    check('%s: the right mouse button is the key' % cls, sim.run("return MageWandDriver._attr.bindkey") == 'BUTTON2')
+    check('%s: /mw works' % cls, bool(sim.run("return SlashCmdList.MAGEWAND ~= nil")))
+    page = sim.run("return SUITE.MageWand")
+    check('%s: the page is listed in Addon Suite 3000' % cls, page is not None and page['title'] == 'Wand Right-Click')
+    check('%s: its switch is on, and off turns the right click back to the game' % cls,
+          page['switch']['get']() is True and (page['switch']['set'](False) or True) and sim.run("return DRIVERS.wand") is None and page['switch']['get']() is False)
+    page['switch']['set'](True)
+    check('%s: ... and on takes it over again' % cls, sim.run("return DRIVERS.wand") is not None and page['switch']['get']() is True)
+    check('%s: the page says who it is for' % cls, 'priest' in page['notes'] and 'warlock' in page['notes'] and 'mage' in page['notes'], page['notes'])
+    sim.run("PRESS(true); TICK(); MOVE(10, 0); TICK(); RELEASE(true); TICK()")
+    check('%s: a drag that starts on a monster still turns the camera' % cls, log(sim) == ['start', 'stop'], log(sim))
+    check('%s: the settings are created' % cls, bool(sim.run("return type(MageWandDB) == 'table' and MageWandDB.enabled == true")))
+    check('%s: nothing is printed at login' % cls, said(sim) == [], said(sim))
+
+for cls in ('WARRIOR', 'ROGUE', 'HUNTER', 'DRUID', 'SHAMAN', 'PALADIN', None):
+    tag = cls or 'no class yet'
+    sim = as_class(cls)
+    check('%s: no frame is created' % tag, int(sim.run("return #ALL")) == int(sim.run("return N0")))
+    check('%s: no button, no driver, no saved settings, no suite hook' % tag,
+          bool(sim.run("return MageWandButton == nil and MageWandDriver == nil and MageWandDB == nil and MageWand_RegisterSuite == nil")))
+    check('%s: no /mw command' % tag, bool(sim.run("return SlashCmdList.MAGEWAND == nil and SLASH_MAGEWAND1 == nil")))
+    check('%s: no state driver, nothing listed in Addon Suite 3000, nothing printed' % tag,
+          sim.run("return DRIVERS.wand") is None and sim.run("return SUITE.MageWand") is None and said(sim) == [])
+
 # ------------------------------------------------------------------ no stray globals, nothing left over
 sim = Sim(bundle='9.9.9')
 sim.run(STUBS)

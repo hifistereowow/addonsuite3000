@@ -1,4 +1,6 @@
 -- MageWand: right click a hostile, living monster = target it + wand attack (Shoot).
+-- It is for every class that can use a wand: mage, priest and warlock. Any other class does not load it
+-- and Addon Suite 3000 does not list it for them.
 --
 -- How it works (all secure, so it also works in combat):
 --  * A state driver watches the macro condition [@mouseover,harm,nodead].
@@ -15,7 +17,8 @@
 --  * It checks the right mouse button once per frame; while the button is up that is all it does.
 --  * /mw debug on makes it tell in the chat what it does (for a bug report).
 
-if select(2, UnitClass("player")) ~= "MAGE" then return end   -- mage-only: not loaded, not listed in Addon Suite 3000 for other classes
+local WAND_CLASSES = { MAGE = true, PRIEST = true, WARLOCK = true }   -- the classes that can use a wand (the "Shoot" spell, 5019)
+if not WAND_CLASSES[select(2, UnitClass("player"))] then return end    -- other classes: not loaded, not listed in Addon Suite 3000
 
 local ADDON = ...
 local DEFAULTS = { enabled = true, modifier = "none", target = true, camera = true }
@@ -243,7 +246,7 @@ function MageWand_RegisterSuite()
   MageSuite.Register("MageWand", {
     title = "Wand Right-Click", shortTitle = "Wand Right-Click",
     icon = "Interface\\Icons\\INV_Wand_07", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageWand", "Version") or nil end)(),
-    notes = "Right click a hostile, living monster to target it and start your wand attack. Friendly units, NPCs, corpses and the empty world keep the normal right click, so looting and camera turning work as usual. Hold the button and drag on a monster and the camera turns as well.",
+    notes = "Right click a hostile, living monster to target it and start your wand attack. It works for every class that can use a wand: mage, priest and warlock. Friendly units, NPCs, corpses and the empty world keep the normal right click, so looting and camera turning work as usual. Hold the button and drag on a monster and the camera turns as well.",
     switch = {
       label = "Wand right-click",
       help = "Off: a right click works as the game does it (no wand attack, no targeting). Your settings are kept.",

@@ -334,7 +334,8 @@ function issecurevariable(t, k)
 end
 C_Timer = { After = function(_, fn) fn() end }
 C_AddOns = { GetAddOnMetadata = function(n, k) if k == "X-Bundle-Version" then return BUNDLE or "9.9.9" end return "1.0" end }
-function UnitClass() return "Mage", "MAGE" end
+PLAYER_CLASS = "MAGE"                                      -- (a test changes this: the class file name that the game gives the player)
+function UnitClass() local c = PLAYER_CLASS; if not c then return end return c:sub(1, 1) .. c:sub(2):lower(), c end
 function UnitName() return "Tester" end
 function GetRealmName() return "Testrealm" end
 FACTION, PLAYER_LEVEL, SHIFT = "Alliance", 60, false           -- (a test changes these)
