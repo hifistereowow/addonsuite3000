@@ -151,15 +151,26 @@ function Frame:Click(button, down)
   return r
 end
 
--- a click with the mouse
-function SCLICK(frame, button)
+-- the attribute the game looks up for a click: prefix .. name .. suffix, then "*" .. name .. suffix, prefix .. name .. "*", "*" .. name .. "*", then the bare name
+-- (prefix = the modifiers held, such as "shift-" or "ctrl-shift-"; suffix = the button number: "1" left, "2" right, "3" middle)
+function SATTR(frame, name, button, prefix)
+  local a = frame._attr or {}
+  local suffix = ({ LeftButton = "1", RightButton = "2", MiddleButton = "3" })[button] or ""
+  prefix = prefix or ""
+  for _, k in ipairs({ prefix .. name .. suffix, "*" .. name .. suffix, prefix .. name .. "*", "*" .. name .. "*", name }) do
+    if a[k] ~= nil then return a[k] end
+  end
+end
+
+-- a click with the mouse (prefix: the modifiers held, "shift-" and so on). SKEY is a key binding that clicks the button:
+-- it works on a hidden button too.
+local function doClick(frame, button, prefix, key)
   button = button or "LeftButton"
-  if not frame:IsVisible() then return false end
+  if not key and not frame:IsVisible() then return false end
   if frame._template and frame._template:find("SecureActionButtonTemplate") then
     if frame._scripts.PreClick then frame._scripts.PreClick(frame, button) end
-    local sfx = (button == "RightButton") and "2" or ""
-    local t = frame._attr and frame._attr["type" .. sfx]
-    if t == "macro" then RAN[#RAN + 1] = { frame = frame._name, button = button, text = (frame._attr["macrotext" .. sfx] or "") } end
+    local t = SATTR(frame, "type", button, prefix)
+    if t == "macro" then RAN[#RAN + 1] = { frame = frame._name, button = button, text = (SATTR(frame, "macrotext", button, prefix) or "") } end
     if frame._scripts.PostClick then frame._scripts.PostClick(frame, button) end
     for _, h in ipairs(frame._hooks.PostClick or {}) do h(frame, button) end
     return true
@@ -167,6 +178,8 @@ function SCLICK(frame, button)
   frame:Click(button)
   return true
 end
+function SCLICK(frame, button, prefix) return doClick(frame, button, prefix, false) end
+function SKEY(frame, button, prefix) return doClick(frame, button, prefix, true) end
 function SECURE_RESET() VIOLATIONS = {}; RAN = {}; SNIPPET_ERRORS = {}; SNIPPET_RUNS = 0 end
 -- the game's own function behind the frames' SetFrameRef method (there when a frame lacks the method)
 function SecureHandlerSetFrameRef(frame, lbl, ref)

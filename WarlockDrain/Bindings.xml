@@ -1,0 +1,5 @@
+<Bindings>
+  <Binding name="CLICK WarlockDrainButton:LeftButton" header="WARLOCKDRAIN" category="ADDONS"/>
+  <Binding name="CLICK WarlockDrainSoulButton:LeftButton" category="ADDONS"/>
+  <Binding name="CLICK WarlockDrainLifeButton:LeftButton" category="ADDONS"/>
+</Bindings>

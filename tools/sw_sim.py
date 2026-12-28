@@ -62,9 +62,9 @@ function GetRealmName() return "Testrealm" end
 '''
 
 
-def build(style='miami'):
+def build(style='miami', db=''):
     sim = Sim(bundle=BUNDLE)
-    sim.run("MageSuiteDB = { style = '%s' }" % style)
+    sim.run("MageSuiteDB = { style = '%s'%s }" % (style, db))
     for f in ['Theme', 'ThemeFCData', 'ThemeFC', 'ChangelogData', 'MageSuite']:
         sim.load(ROOT + '/MageSuite/%s.lua' % f)
     sim.run("LIB_N0 = #ALL")
