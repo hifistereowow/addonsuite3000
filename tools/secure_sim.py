@@ -163,21 +163,30 @@ function SATTR(frame, name, button, prefix)
 end
 
 -- a click with the mouse (prefix: the modifiers held, "shift-" and so on). SKEY is a key binding that clicks the button:
--- it works on a hidden button too.
-local function doClick(frame, button, prefix, key)
+-- it works on a hidden button too. SCLICKDIR is what the macro command /click does: ONE click, a press (down = true) or a release
+-- (down = false); the game's secure handler acts only on the half that matches "cast on key press" (the CVar ActionButtonUseKeyDown,
+-- or the button's own attribute useOnKeyDown). A mouse click or a key binding sends both halves, so exactly one of them acts.
+local function doClick(frame, button, prefix, key, down)
   button = button or "LeftButton"
   if not key and not frame:IsVisible() then return false end
   if frame._template and frame._template:find("SecureActionButtonTemplate") then
-    if frame._scripts.PreClick then frame._scripts.PreClick(frame, button) end
+    if frame._scripts.PreClick then frame._scripts.PreClick(frame, button, down) end
+    local acts = true
+    if down ~= nil then
+      local use = (frame._attr or {}).useOnKeyDown
+      if use == nil and GetCVarBool then use = GetCVarBool("ActionButtonUseKeyDown") end
+      acts = ((down and true or false) == (use and true or false))
+    end
     local t = SATTR(frame, "type", button, prefix)
-    if t == "macro" then RAN[#RAN + 1] = { frame = frame._name, button = button, text = (SATTR(frame, "macrotext", button, prefix) or "") } end
-    if frame._scripts.PostClick then frame._scripts.PostClick(frame, button) end
-    for _, h in ipairs(frame._hooks.PostClick or {}) do h(frame, button) end
+    if acts and t == "macro" then RAN[#RAN + 1] = { frame = frame._name, button = button, text = (SATTR(frame, "macrotext", button, prefix) or "") } end
+    if frame._scripts.PostClick then frame._scripts.PostClick(frame, button, down) end
+    for _, h in ipairs(frame._hooks.PostClick or {}) do h(frame, button, down) end
     return true
   end
   frame:Click(button)
   return true
 end
+function SCLICKDIR(frame, button, down, prefix) return doClick(frame, button, prefix, true, down and true or false) end
 function SCLICK(frame, button, prefix) return doClick(frame, button, prefix, false) end
 function SKEY(frame, button, prefix) return doClick(frame, button, prefix, true) end
 function SECURE_RESET() VIOLATIONS = {}; RAN = {}; SNIPPET_ERRORS = {}; SNIPPET_RUNS = 0 end

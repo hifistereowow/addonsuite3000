@@ -242,6 +242,14 @@ function RUNMACRO(text)
       end
     elseif cmd == "stopmacro" then
       if parse(rest) then break end
+    elseif cmd == "click" then                      -- /click Name [MouseButton [Down]]: one click; Down >= 1 is a press, anything else a release
+      local name, btn, down = rest:match("^(%S+)%s*(%S*)%s*(%S*)")
+      local f = name and _G[name]
+      if f then
+        local n = #RAN
+        SCLICKDIR(f, btn ~= "" and btn or "LeftButton", (tonumber(down) or 0) >= 1)
+        if #RAN > n then for _, a in ipairs(RUNMACRO(RAN[#RAN].text)) do mine[#mine + 1] = a end end
+      end
     end
   end
   if channel then WORLD.channel = channel end
@@ -261,6 +269,20 @@ function GetMacroIndexByName(n) for i, m in ipairs(MACROS) do if m.name == n the
 function GetNumMacros() return 0, #MACROS end
 function CreateMacro(n, icon, body, perChar) MACROS[#MACROS + 1] = { name = n, body = body, perChar = perChar } return #MACROS end
 function EditMacro(i, n, icon, body) MACROS[i].body = body end
+function GetMacroInfo(i) local m = MACROS[i]; if m then return m.name, "Interface\\Icons\\INV_Misc_QuestionMark", m.body end end
+function GetMacroBody(i) local m = MACROS[i]; return m and m.body end
+CVARS = { ActionButtonUseKeyDown = "1" }            -- WoW Forever: cast on key press is locked on
+function GetCVar(n) return CVARS[n] end
+function GetCVarBool(n) local v = CVARS[n]; if v == nil then return nil end return v == "1" or v == 1 or v == true end
+function SetCVar(n, v) CVARS[n] = tostring(v) end
+function BARPRESS(name)                             -- a press on an action bar button that holds the macro of that name: "Drain Life@target", "" or "<nothing>"
+  local i = GetMacroIndexByName(name)
+  if i == 0 then return "<missing>" end
+  local n = #RAN
+  local r = RUNMACRO(MACROS[i].body)
+  if #r == 0 and #RAN == n then return "<nothing>" end
+  return SPELLED(r)
+end
 
 function SETTARGET(rec) WORLD.target = rec; FIRE("PLAYER_TARGET_CHANGED") end
 function HOVER(rec) WORLD.mouseover = rec; FIRE("UPDATE_MOUSEOVER_UNIT") end

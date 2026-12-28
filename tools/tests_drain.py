@@ -11,6 +11,7 @@
   I. your demon and your group (the noparty / noraid check)
   J. the page in Addon Suite 3000, the slash commands, the macros, the key bindings
   K. nothing private, no hidden number touched, 600 random steps against a small model
+  L. the macros on the action bar: a /click is ONE click (a press or a release), the game's buttons act on the half that matches "cast on key press"
 
     python tools/tests_drain.py
 """
@@ -548,6 +549,117 @@ sim = build()
 check('J: ... every binding has a name and a button that exists', all(val(sim, '_G["BINDING_NAME_%s"] ~= nil and _G["%s"] ~= nil' % (n, n.split(' ')[1].split(':')[0])) for n in names))
 check('J: ... the header of the first one is the one the texts define', 'header="WARLOCKDRAIN"' in xml and val(sim, 'BINDING_HEADER_WARLOCKDRAIN') == 'Warlock Drain')
 check('J: ... the bindings are in the addons category', xml.count('category="ADDONS"') == 3)
+
+# ====================================================================================================== L. the macros on the action bar
+# A macro's "/click Name" is ONE click, and a bare one is a button RELEASE. The game's secure buttons act only on the half of a click that
+# matches "cast on key press" (ActionButtonUseKeyDown, locked on in WoW Forever), so a bare click does nothing at all: that is what version
+# 1.0.0 made ("SmartDrain" on the action bar: nothing happens). "LeftButton 1" is a press, "LeftButton 0" a release.
+def macros(sim):
+    return {m['name']: m['body'] for m in tolua(sim.run("return MACROS"))}
+
+
+def bar(sim, name):
+    sim.run("ENDCHANNEL()")
+    return sim.run("return BARPRESS(%r)" % name)
+
+
+OLD = '#showtooltip Drain Life\n/click WarlockDrainButton'
+sim = build()
+sim.run("SETTARGET(ENEMY(1000)); CHAT = {}; SLASH('macro')")
+ms = macros(sim)
+check('L: cast on key press is on (WoW Forever): the three macros say "LeftButton 1"',
+      ms.get('SmartDrain') == '#showtooltip Drain Life\n/click WarlockDrainButton LeftButton 1'
+      and ms.get('DrainSoul') == '#showtooltip Drain Soul\n/click WarlockDrainSoulButton LeftButton 1'
+      and ms.get('DrainLife') == '#showtooltip Drain Life\n/click WarlockDrainLifeButton LeftButton 1', ms)
+check('L: SmartDrain on the action bar: an enemy at full health gets Drain Life', bar(sim, 'SmartDrain') == 'Drain Life@target', bar(sim, 'SmartDrain'))
+check('L: DrainSoul on the action bar: Drain Soul, DrainLife: Drain Life, at any health',
+      bar(sim, 'DrainSoul') == 'Drain Soul@target' and bar(sim, 'DrainLife') == 'Drain Life@target')
+sim.run("SETTARGET(ENEMY(50))")
+check('L: SmartDrain follows the health like the key does (5%: Drain Soul)', bar(sim, 'SmartDrain') == 'Drain Soul@target', bar(sim, 'SmartDrain'))
+sim.run("SETTARGET(WORLD.pet)")
+check('L: ... and my demon gets Health Funnel', bar(sim, 'SmartDrain') == 'Health Funnel@target', bar(sim, 'SmartDrain'))
+sim.run("SETTARGET(ENEMY(1000)); HOVER(WORLD.pet)")
+check('L: ... and my demon under the mouse gets it while an enemy is targeted', bar(sim, 'SmartDrain') == 'Health Funnel@mouseover', bar(sim, 'SmartDrain'))
+sim.run("HOVER(nil)")
+check('L: the macros do not touch a hidden number', misuse(sim) == 0 and not violations(sim))
+
+# the game's rule, so that the checks above mean something
+sim = build()
+sim.run("SETTARGET(ENEMY(1000)); MACROS = {}; CreateMacro('SmartDrain', 'x', %r, true)" % OLD)
+check('L: the macro of version 1.0.0 (a bare /click) does nothing while cast on key press is on - what was reported', bar(sim, 'SmartDrain') == '<nothing>', bar(sim, 'SmartDrain'))
+sim.run("SetCVar('ActionButtonUseKeyDown', '0')")
+check('L: ... it works when cast on key press is off (a bare click is a release)', bar(sim, 'SmartDrain') == 'Drain Life@target', bar(sim, 'SmartDrain'))
+sim.run("MACROS = {}; CreateMacro('SmartDrain', 'x', '#showtooltip Drain Life\\n/click WarlockDrainButton LeftButton 1', true)")
+check('L: ... and "LeftButton 1" is ignored then', bar(sim, 'SmartDrain') == '<nothing>', bar(sim, 'SmartDrain'))
+sim.run("CHAT = {}; SLASH('macro')")
+check('L: with cast on key press off the macros say "LeftButton 0" and work',
+      macros(sim)['SmartDrain'].endswith('/click WarlockDrainButton LeftButton 0') and bar(sim, 'SmartDrain') == 'Drain Life@target' and bar(sim, 'DrainSoul') == 'Drain Soul@target')
+sim = build(world_extra="CVARS = {}")
+sim.run("SETTARGET(ENEMY(1000)); SLASH('macro')")
+check('L: a game that does not know the setting: "LeftButton 1" (what WoW Forever has)', macros(sim)['SmartDrain'].endswith('LeftButton 1'))
+sim = build(world_extra="GetCVarBool = nil")
+sim.run("SETTARGET(ENEMY(1000)); SLASH('macro')")
+check('L: ... and a game without GetCVarBool', macros(sim)['SmartDrain'].endswith('LeftButton 1'))
+
+# the repair of the macros that version 1.0.0 made
+sim = build()
+sim.run("SETTARGET(ENEMY(1000)); MACROS = {}; CHAT = {}")
+sim.run("CreateMacro('SmartDrain', 'x', %r, true); CreateMacro('DrainSoul', 'x', %r, true); CreateMacro('DrainLife', 'x', %r, true)"
+        % (OLD, '#showtooltip Drain Soul\n/click WarlockDrainSoulButton', '#showtooltip Drain Life\n/click WarlockDrainLifeButton'))
+check('L: three old macros: all of them do nothing', all(bar(sim, n) == '<nothing>' for n in ('SmartDrain', 'DrainSoul', 'DrainLife')))
+sim.run("FIRE('PLAYER_ENTERING_WORLD')")
+ms = macros(sim)
+check('L: entering the world repairs the click line of each, the other line stays',
+      ms['SmartDrain'] == '#showtooltip Drain Life\n/click WarlockDrainButton LeftButton 1'
+      and ms['DrainSoul'] == '#showtooltip Drain Soul\n/click WarlockDrainSoulButton LeftButton 1'
+      and ms['DrainLife'] == '#showtooltip Drain Life\n/click WarlockDrainLifeButton LeftButton 1', ms)
+check('L: ... and now they cast', bar(sim, 'SmartDrain') == 'Drain Life@target' and bar(sim, 'DrainSoul') == 'Drain Soul@target' and bar(sim, 'DrainLife') == 'Drain Life@target')
+check('L: ... and the chat says it, once for each macro', sum(1 for l in say(sim) if 'had a click the game ignores' in l) == 3, say(sim))
+sim.run("CHAT = {}; FIRE('PLAYER_ENTERING_WORLD'); COMBAT(true); COMBAT(false)")
+check('L: nothing left to repair: no second message, the macros stay as they are', not said(sim, 'had a click') and macros(sim)['SmartDrain'].endswith('LeftButton 1') and val(sim, "#MACROS") == 3)
+
+# what the repair leaves alone
+sim = build()
+sim.run("SETTARGET(ENEMY(1000)); MACROS = {}; CHAT = {}")
+mine = '#showtooltip Drain Life\n/startattack\n  /click WarlockDrainButton  \n/run print("hello")'
+sim.run("CreateMacro('SmartDrain', 'x', %r, true)" % mine)
+sim.run("CreateMacro('Other', 'x', %r, true)" % OLD)                                                    # a macro of yours with the same click: not ours by name
+sim.run("CreateMacro('DrainSoul', 'x', %r, true)" % '#showtooltip\n/click WarlockDrainSoulButton RightButton')   # a click with its own arguments
+sim.run("CreateMacro('DrainLife', 'x', %r, true)" % '/cast Drain Life')                                    # nothing of ours in it
+sim.run("FIRE('PLAYER_ENTERING_WORLD')")
+ms = macros(sim)
+check('L: only the bare click line changes (spaces around it too); a startattack and a /run line stay',
+      ms['SmartDrain'] == '#showtooltip Drain Life\n/startattack\n/click WarlockDrainButton LeftButton 1\n/run print("hello")', ms['SmartDrain'])
+check('L: a macro with another name is not touched', ms['Other'] == OLD)
+check('L: a click that has its own arguments is not touched', ms['DrainSoul'] == '#showtooltip\n/click WarlockDrainSoulButton RightButton')
+check('L: a macro of the same name without our click is not touched', ms['DrainLife'] == '/cast Drain Life')
+sim = build()
+sim.run("MACROS = {}; FIRE('PLAYER_ENTERING_WORLD')")
+check('L: no macros made: none are made by the repair', val(sim, "#MACROS") == 0)
+
+# a fight: macros cannot be changed
+sim = build()
+sim.run("SETTARGET(ENEMY(1000)); MACROS = {}; CHAT = {}; CreateMacro('SmartDrain', 'x', %r, true)" % OLD)
+sim.run("COMBAT(true); FIRE('PLAYER_ENTERING_WORLD')")
+check('L: in a fight the macro is not edited', macros(sim)['SmartDrain'] == OLD and not said(sim, 'had a click'))
+sim.run("COMBAT(false)")
+check('L: when the fight ends it is repaired', macros(sim)['SmartDrain'].endswith('LeftButton 1') and said(sim, "your macro 'SmartDrain' had a click the game ignores"))
+sim.run("CHAT = {}; SLASH('macro')")
+check('L: /wd macro changes the macro that exists and makes the two others, none twice', val(sim, "#MACROS") == 3 and sorted(macros(sim)) == ['DrainLife', 'DrainSoul', 'SmartDrain'], sorted(macros(sim)))
+
+# /wd debug says how the macros are
+sim = build()
+sim.run("SETTARGET(ENEMY(1000)); MACROS = {}; CHAT = {}; SLASH('debug')")
+dbg = '\n'.join(say(sim))
+check('L: /wd debug: macros not made yet', 'action bar macro SmartDrain: not made' in dbg, dbg[:300])
+sim.run("CHAT = {}; SLASH('macro'); CHAT = {}; SLASH('debug')")
+dbg = '\n'.join(say(sim))
+check('L: /wd debug: macros that are right', 'action bar macro SmartDrain: ok (/click WarlockDrainButton LeftButton 1)' in dbg and 'DrainSoul: ok' in dbg and 'DrainLife: ok' in dbg, dbg[:500])
+sim.run("COMBAT(true); EditMacro(1, 'SmartDrain', nil, %r); CHAT = {}; SLASH('debug')" % OLD)
+dbg = '\n'.join(say(sim))
+check('L: /wd debug: an old macro is named, and the way out', 'action bar macro SmartDrain: its /click line has no LeftButton 1' in dbg and '/wd macro repairs it' in dbg, dbg[:500])
+sim.run("COMBAT(false); EditMacro(1, 'SmartDrain', nil, '/cast Drain Life'); CHAT = {}; SLASH('debug')")
+check('L: /wd debug: a macro you changed', 'action bar macro SmartDrain: changed by you' in '\n'.join(say(sim)))
 
 # ====================================================================================================== K. private data, hidden numbers, a random walk
 sim = build()

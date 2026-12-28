@@ -455,7 +455,7 @@ ev:RegisterUnitEvent("UNIT_HEALTH", "target", "mouseover")
 ev:RegisterUnitEvent("UNIT_MAXHEALTH", "target", "mouseover")
 ev:RegisterUnitEvent("UNIT_PET", "player")
 
-local RegisterWithSuite
+local RegisterWithSuite, FixOldMacros
 ev:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_LOGIN" then
     local p = WarlockDrainDB.pos
@@ -465,6 +465,9 @@ ev:SetScript("OnEvent", function(_, event)
     Refresh()
   elseif event == "SPELLS_CHANGED" or event == "PLAYER_LEVEL_UP" then
     ClearSpells(); Refresh()
+  elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then
+    Refresh()
+    FixOldMacros()                                             -- (macros cannot be changed in a fight: it waits for the end of it)
   elseif (event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH") and InCombatLockdown() then
     UpdateHint()                                               -- (in a fight the button is not changed: only the badge keeps up)
   else
@@ -525,11 +528,73 @@ local function MakeMacro(macroName, body)
   return true
 end
 
+-- The click line of the macros. A bare "/click Name" is a button RELEASE for the game, and the game's secure buttons act on the half of
+-- the click that matches "cast on key press" (the CVar ActionButtonUseKeyDown, locked on in WoW Forever): a button that acts on the
+-- press ignores the release, and the macro does nothing at all. "LeftButton 1" is a press, "LeftButton 0" a release.
+local function ClickLine(buttonName)
+  local down = true
+  if GetCVarBool then
+    local v = GetCVarBool("ActionButtonUseKeyDown")
+    if v ~= nil then down = v and true or false end
+  end
+  return "/click " .. buttonName .. " LeftButton " .. (down and "1" or "0")
+end
+
+local OURMACROS = {                                            -- macro name, the button it clicks, the spell its icon shows
+  { "SmartDrain", "WarlockDrainButton",     "life" },
+  { "DrainSoul",  "WarlockDrainSoulButton", "soul" },
+  { "DrainLife",  "WarlockDrainLifeButton", "life" },
+}
+
 local function MakeMacros()
-  local a = MakeMacro("SmartDrain", "#showtooltip " .. Spell("life").name .. "\n/click WarlockDrainButton")
-  local b = MakeMacro("DrainSoul", "#showtooltip " .. Spell("soul").name .. "\n/click WarlockDrainSoulButton")
-  local c = MakeMacro("DrainLife", "#showtooltip " .. Spell("life").name .. "\n/click WarlockDrainLifeButton")
-  if a and b and c then say("macros 'SmartDrain', 'DrainSoul' and 'DrainLife' are ready - drag them from /macro onto your action bar.") end
+  local ok = true
+  for _, m in ipairs(OURMACROS) do
+    if not MakeMacro(m[1], "#showtooltip " .. Spell(m[3]).name .. "\n" .. ClickLine(m[2])) then ok = false end
+  end
+  if ok then say("macros 'SmartDrain', 'DrainSoul' and 'DrainLife' are ready - drag them from /macro onto your action bar.") end
+end
+
+local function MacroBody(idx)
+  if GetMacroBody then return GetMacroBody(idx) end
+  if GetMacroInfo then local _, _, body = GetMacroInfo(idx); return body end
+end
+
+-- the state of one of our macros: nil (not made), "ok", "old" (its click line has no 'LeftButton 1/0': the game ignores it) or "other"
+local function MacroState(m)
+  local idx = GetMacroIndexByName and GetMacroIndexByName(m[1])
+  if not idx or idx < 1 then return nil end
+  local body = MacroBody(idx)
+  if type(body) ~= "string" then return "other" end
+  local sawOurs
+  for line in (body .. "\n"):gmatch("(.-)\n") do
+    local name, rest = line:match("^%s*/click%s+(%S+)%s*(.-)%s*$")
+    if name and name:lower() == m[2]:lower() then
+      if rest == "" then return "old" end
+      sawOurs = true
+    end
+  end
+  return sawOurs and "ok" or "other"
+end
+
+-- Macros made by version 1.0.0 say "/click WarlockDrainButton" and nothing more, and do nothing in the game. This makes that one line
+-- right in the macros of this addon (by name, and only a line that is exactly the bare click) and leaves everything else in them alone.
+FixOldMacros = function()
+  if not (GetMacroIndexByName and EditMacro) then return end
+  if InCombatLockdown() then S.macroFix = true return end
+  S.macroFix = false
+  for _, m in ipairs(OURMACROS) do
+    if MacroState(m) == "old" then
+      local idx = GetMacroIndexByName(m[1])
+      local out = {}
+      for line in (MacroBody(idx) .. "\n"):gmatch("(.-)\n") do
+        local name, rest = line:match("^%s*/click%s+(%S+)%s*(.-)%s*$")
+        if name and name:lower() == m[2]:lower() and rest == "" then line = ClickLine(m[2]) end
+        out[#out + 1] = line
+      end
+      EditMacro(idx, m[1], nil, table.concat(out, "\n"))
+      say(("your macro '%s' had a click the game ignores: its /click line now says LeftButton %s."):format(m[1], ClickLine(m[2]):sub(-1)))
+    end
+  end
 end
 
 RegisterWithSuite = function()
@@ -612,6 +677,11 @@ SlashCmdList["WARLOCKDRAIN"] = function(msg)
     say(("SOUL badge: health curves %s%s   group filter noparty,noraid: %s"):format(EngineOK() and "available" or "not available",
         engine.gateBroken and " (the game ignored the answer)" or "", S.filter and "used" or "not used"))
     say(("cast on key press (ActionButtonUseKeyDown): %s"):format(tostring(GetCVar and GetCVar("ActionButtonUseKeyDown"))))
+    for _, m in ipairs(OURMACROS) do
+      local st = MacroState(m)
+      say(("action bar macro %s: %s"):format(m[1], st == nil and "not made (/wd macro makes it)" or st == "ok" and "ok (" .. ClickLine(m[2]) .. ")"
+          or st == "old" and "its /click line has no LeftButton 1, the game ignores it (/wd macro repairs it)" or "changed by you, not checked"))
+    end
     for _, k in ipairs({ "auto", "soul", "life", "funnel" }) do
       local t = S.macro and S.macro[k]
       say(k .. " key: " .. (t and ("\n" .. t) or "nothing to cast"))
