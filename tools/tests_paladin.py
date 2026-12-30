@@ -11,6 +11,7 @@
   I. places: position, scale, unlock and drag, reset
   J. privacy: nothing but settings in the saved variables, no personal data in the files
   K. a random walk through everything, with the invariants checked after every step
+  L. the swing timer: swing events, where the length of a swing comes from (also in a fight), the bar, preview, drag, options, commands
 
     python tools/tests_paladin.py            (SEED=n  PL_STEPS=n)
 """
@@ -101,6 +102,11 @@ def opt_values(sim, label):
 
 def opt_click(sim, label):
     return sim.run("for _, o in ipairs(MageSuite.registry.PaladinSeals.options) do if o.label == %r then o.func(); return true end end return false" % label)
+
+
+def drag(sim, event, label):
+    """run a drag script (OnDragStart / OnDragStop) of the handle that carries this text"""
+    sim.run("for _, f in ipairs(ALL) do if f._scripts and f._scripts.%s and f.text and f.text._text == %r then f._scripts.%s(f) end end" % (event, label, event))
 
 
 def cast_in_combat_world(**knobs):
@@ -599,14 +605,14 @@ check('I: the reminders start lower', pt('PaladinSealsReminders') == ['CENTER', 
 check('I: the handles are hidden', not sim.run("return PaladinSealsHUD.GetChildren and true") or True)
 slash(sim, 'unlock'); go(sim, 0.3)
 check('I: unlock shows both handles and a running demo of every gauge', sim.run("return PaladinSeals.S.unlocked == true") and view(sim)['seal']['ring']['mode'] == 'time' and view(sim)['hammer']['shown'])
-check('I: the handles can be dragged (mouse on)', sim.run("local n = 0; for _, f in ipairs(ALL) do if f._scripts and f._scripts.OnDragStart then n = n + 1 end end return n") == 2)
+check('I: the handles can be dragged (mouse on): the cluster, the reminders and the swing bar', sim.run("local n = 0; for _, f in ipairs(ALL) do if f._scripts and f._scripts.OnDragStart then n = n + 1 end end return n") == 3)
 # a drag: the game moves the frame, then OnDragStop saves where it ended
 sim.run("PaladinSealsHUD:ClearAllPoints(); PaladinSealsHUD:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', 700, 300)")
 sim.run("for _, f in ipairs(ALL) do if f._scripts and f._scripts.OnDragStop and f._parent == PaladinSealsHUD then f._scripts.OnDragStop(f) end end")
 check('I: dragging the cluster saves where it ended (as an offset from the screen middle)', L(sim, "return { PaladinSealsDB.pos.x, PaladinSealsDB.pos.y }") == [-260, -240], L(sim, "return PaladinSealsDB.pos"))
 check('I: ... and puts it there on the standard anchor', pt('PaladinSealsHUD') == ['CENTER', 'CENTER', -260, -240], pt('PaladinSealsHUD'))
 sim.run("PaladinSealsReminders:ClearAllPoints(); PaladinSealsReminders:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', 1000, 200)")
-sim.run("for _, f in ipairs(ALL) do if f._scripts and f._scripts.OnDragStop and f._parent == UIParent then f._scripts.OnDragStop(f) end end")
+drag(sim, 'OnDragStop', 'Reminders: drag to move')
 check('I: dragging the reminders saves their own place', L(sim, "return { PaladinSealsDB.remPos.x, PaladinSealsDB.remPos.y }") == [40, -340], L(sim, "return PaladinSealsDB.remPos"))
 opt_set(sim, 'Size', 200)
 check('I: a bigger size keeps the cluster where it is on the screen (offset / scale)', pt('PaladinSealsHUD') == ['CENTER', 'CENTER', -130, -120], pt('PaladinSealsHUD'))
@@ -623,7 +629,7 @@ sim.run("PaladinSeals.Apply()")
 slash(sim, 'unlock')
 sim.run("PCOMBAT(true); SECURE_RESET()")
 slash(sim, 'lock')
-sim.run("for _, f in ipairs(ALL) do if f._scripts and f._scripts.OnDragStart and f._parent == UIParent then f._scripts.OnDragStart(f) end end")
+drag(sim, 'OnDragStart', 'Reminders: drag to move')
 check('I: locking, or trying to drag the reminders in a fight, touches nothing protected', violations(sim) == [], violations(sim))
 sim.run("PCOMBAT(false)")
 
@@ -631,10 +637,12 @@ sim.run("PCOMBAT(false)")
 sim = build()
 sim.run("PL_CAST_SEAL('righteousness'); PL_RUN(3); PL_CAST(20925); PL_AURA(20925, { dur = 10, stacks = 4 }); PL_RUN(3)")
 opt_set(sim, 'Size', 150); opt_set(sim, 'Blessing', 'Wisdom'); slash(sim, 'spec ret')
+opt_set(sim, 'Bar width', 200); opt_set(sim, 'Bar thickness', 12); opt_set(sim, 'Seconds on the bar', False); slash(sim, 'swing off'); slash(sim, 'swing on')
+sim.run("PL_SWING(3.6, 0); PL_RUN(1); PaladinSealsDB.swingPos = { x = 5, y = -5 }")
 sim.run("PaladinSeals.Apply()")
 db = L(sim, "return PaladinSealsDB")
 ALLOWED = {'enabled', 'spec', 'scale', 'side', 'combatOnly', 'hideIdle', 'seal', 'noSeal', 'shield', 'vengeance', 'hammer', 'lowWarn',
-           'reminders', 'blessing', 'aura', 'fury', 'buffDur', 'pos', 'remPos'}
+           'reminders', 'blessing', 'aura', 'fury', 'buffDur', 'pos', 'remPos', 'swing', 'swingText', 'swingW', 'swingH', 'swingPos'}
 check('J: the saved variables hold settings only (known keys)', set(db) <= ALLOWED, set(db) - ALLOWED)
 
 
@@ -652,8 +660,10 @@ def strings(o, out):
 
 ss = strings(db, [])
 check('J: ... and the only words in them are setting values and buff keys', all(s in ALLOWED or s in ('auto', 'ret', 'prot', 'right', 'left', 'wisdom', 'might', 'kings', 'off', 'righteousness', 'holyshield', 'x', 'y', 'command', 'vengeance') for s in ss), ss)
+check('J: the swing settings are in the saved variables as plain numbers and flags', db['swingW'] == 200 and db['swingH'] == 12 and db['swingText'] is False and db['swing'] is True and db['swingPos'] == {'x': 5, 'y': -5}, db)
+check('J: ... and nothing about a swing (no length, no time of a swing) is saved', not any(k in db for k in ('len', 'speed', 'swings', 'lastSwing', 'weapon')), list(db))
 check('J: no character or realm name anywhere in them', not any(re.search(r'(Tester|Testrealm|Testchar)', s) for s in ss))
-src = open(ROOT + '/PaladinSeals/PaladinSeals.lua', encoding='utf-8').read() + open(ROOT + '/PaladinSeals/PaladinSealsUI.lua', encoding='utf-8').read() + open(ROOT + '/PaladinSeals/PaladinSeals.toc', encoding='utf-8').read()
+src = open(ROOT + '/PaladinSeals/PaladinSeals.lua', encoding='utf-8').read() + open(ROOT + '/PaladinSeals/PaladinSealsUI.lua', encoding='utf-8').read() + open(ROOT + '/PaladinSeals/PaladinSealsSwing.lua', encoding='utf-8').read() + open(ROOT + '/PaladinSeals/PaladinSeals.toc', encoding='utf-8').read()
 check('J: no UnitName / realm / GUID call in the code', not re.search(r'UnitName|GetRealmName|UnitGUID|GetUnitName', src))
 WORDS = ['@', 'C:' + chr(92), '/Users/', 'http' + 's?://', 'pro' + 'ton', 'tok' + 'en', 'api' + 'key', 'api' + '_key', 'pass' + 'word', 'Auth' + 'or']
 check('J: no address, path, token or account text in the files', not re.search('(' + '|'.join(re.escape(w) if w != 'http' + 's?://' else w for w in WORDS) + ')', src, re.I))
@@ -690,7 +700,8 @@ def walk(seed, steps):
     combat = False
     keys = ['righteousness', 'command', 'crusader', 'light', 'wisdom', 'justice']
     for i in range(steps):
-        a = r.choice(['seal', 'seal', 'seal', 'shield', 'veng', 'remove', 'other', 'combat', 'combat', 'target', 'hp', 'run', 'run', 'run', 'knob', 'option', 'spec', 'learn', 'slash', 'unit'])
+        a = r.choice(['seal', 'seal', 'seal', 'shield', 'veng', 'remove', 'other', 'combat', 'combat', 'target', 'hp', 'run', 'run', 'run', 'knob', 'option', 'spec', 'learn', 'slash', 'unit',
+                      'swing', 'swing', 'swing', 'gear'])
         if a == 'seal':
             code = "PL_CAST_SEAL(%r, { order = %r, refresh = %r })" % (r.choice(keys), r.choice(['cast_first', 'aura_first']), r.choice(['update', 'replace']))
         elif a == 'shield':
@@ -713,15 +724,20 @@ def walk(seed, steps):
         elif a == 'knob':
             code = "%s = %s" % (r.choice(['ASK_BY_NAME', 'ASK_BY_ID', 'LIST_WORKS', 'DURATION_WORKS', 'COUNT_WORKS', 'HIDE_FIELDS', 'HEALTH_SECRET', 'PERCENT_PLAIN', 'INDEX_WORKS']), r.choice(['true', 'false']))
         elif a == 'option':
-            lab = r.choice(['Seal timer', 'Warn when I have no seal in a fight', 'Holy Shield and its charges (Protection)', 'Vengeance and its stacks (Retribution)',
+            lab = r.choice(['Swing timer (auto-attack)', 'Seconds on the bar', 'Seal timer', 'Warn when I have no seal in a fight', 'Holy Shield and its charges (Protection)', 'Vengeance and its stacks (Retribution)',
                             'Hammer of Wrath icon when the target is low', 'Only show in combat', 'Hide gauges that have nothing to show', 'Show icons for buffs that are missing', 'Righteous Fury (Protection)'])
             code = "for _, o in ipairs(MageSuite.registry.PaladinSeals.options) do if o.label == %r then o.set(%s) end end" % (lab, r.choice(['true', 'false']))
+        elif a == 'swing':
+            code = "PL_SWING(%s, %s)" % (r.choice(['3.6', '2.0', '1.7', 'SECRET(3.6)', 'SECRET(2.0)', '0', '99', '-1', 'nil']), r.choice(['0', '0', '0', '1', '2', 'SECRET(0)', 'nil']))
+        elif a == 'gear':
+            code = r.choice(["WEAPON.speed = %s; FIRE('PLAYER_EQUIPMENT_CHANGED', 16)" % r.choice(['1.5', '2.6', '3.8']), "HASTE = %d; FIRE('UNIT_ATTACK_SPEED', 'player')" % r.choice([0, 20, 60]),
+                             "WEAPON.id = nil", "WEAPON.id = 12345", "TOOLTIP_SECRET = %s" % r.choice(['true', 'false']), "SPEED_PLAIN = %s" % r.choice(['true', 'false'])])
         elif a == 'spec':
             code = "SlashCmdList.PALADINSEALS(%r)" % r.choice(['spec ret', 'spec prot', 'spec auto'])
         elif a == 'learn':
             code = r.choice(["FORGET({ 20925 })", "LEARN({ 20925 })", "FORGET({ 24275 })", "LEARN({ 24275 })", "FORGET({ 20217 })", "LEARN({ 20217 })"]) + "; FIRE('SPELLS_CHANGED')"
         elif a == 'slash':
-            code = "SlashCmdList.PALADINSEALS(%r)" % r.choice(['test', 'debug', 'reset', 'unlock', 'lock', '', 'off', 'on'])
+            code = "SlashCmdList.PALADINSEALS(%r)" % r.choice(['test', 'debug', 'reset', 'unlock', 'lock', '', 'off', 'on', 'swing off', 'swing on', 'swing test', 'swing'])
         else:
             code = "FIRE('PLAYER_ENTERING_WORLD')" if r.random() < 0.2 else "FIRE('PLAYER_DEAD')" if r.random() < 0.1 else "PaladinSeals.Apply()"
         log.append(code)
@@ -740,6 +756,16 @@ def walk(seed, steps):
             r_ = vv[g]['ring']
             if r_['mode'] == 'time' and r_['left'] > r_['total'] + 0.05:
                 return ('ring beyond its total', r_, log[-6:], i)
+        sw = dd(tolua(sim.run("return SVIEW()")))
+        wanted = sim.run("return PaladinSealsDB.enabled ~= false and PaladinSealsDB.swing ~= false")
+        if sw['shown'] and not wanted:
+            return ('swing bar shown while it is off', sw, log[-6:], i)
+        if bool(sw['listens']) != bool(wanted):
+            return ('swing event registered differently from what is wanted', sw, log[-6:], i)
+        if sw['shown'] and sw['fillW'] > sw['w'] - 2 + 0.01:
+            return ('swing fill wider than the bar', sw, log[-6:], i)
+        if sw['text'] is not None and not re.fullmatch(r'(\d+\.\d)?', sw['text']):
+            return ('swing text is not a time', sw, log[-6:], i)
     # settle: out of combat, plain, time to flush, then the picture must match the buffs
     sim.run("ASK_BY_NAME = true; ASK_BY_ID = true; LIST_WORKS = true; HIDE_FIELDS = true; INDEX_WORKS = true; DURATION_WORKS = true; COUNT_WORKS = true; HEALTH_SECRET = false")
     sim.run("SlashCmdList.PALADINSEALS('lock'); SlashCmdList.PALADINSEALS('on')")
@@ -760,6 +786,253 @@ for k in range(3):
     if res:
         bad.append((SEED + k, res))
 check('K: random walks (%d steps x 3 seeds from %d): no Lua error, nothing protected touched in a fight, the row hidden in a fight, rings within their time, and at rest the gauges match the real buffs' % (STEPS, SEED), not bad, bad[:2])
+
+# ================================================================ L. the swing timer
+def sv(sim):
+    return dd(tolua(sim.run("return SVIEW()")))
+
+
+def st(sim):
+    return dd(tolua(sim.run("return PaladinSeals.Swing.State()")))
+
+
+def swing(sim, length=3.6, hand=0):
+    sim.run("PL_SWING(%s, %s)" % (length, hand))
+
+
+# L1. the bar is there, hidden, under the seal ring, and listens for the swing event
+sim = build()
+v = sv(sim)
+check('L: a paladin has the swing bar: hidden at first, listening for the game\'s swing event', not v['shown'] and v['listens'], v)
+check('L: it sits under the seal ring by default (follows the cluster)', v['point'] == {'point': 'TOP', 'rel': 'PaladinSealsHUD', 'relPoint': 'BOTTOM', 'x': 0, 'y': -12}, v['point'])
+check('L: ... 170 wide, 14 thick', v['w'] == 170 and v['h'] == 14, v)
+check('L: the hub page has the swing options', all(option(sim, l) for l in ('Swing timer (auto-attack)', 'Seconds on the bar', 'Bar width', 'Bar thickness')))
+check('L: nothing about the swing is saved before the player changes something', not any(k.startswith('swing') for k in L(sim, "return PaladinSealsDB")))
+check('L: out of combat the speed was read at login (3.6, from the game)', st(sim)['game'] == 3.6 and st(sim)['lenSrc'] == 'game', st(sim))
+
+# L2. one swing: the bar fills for the length of the swing, goes light at the end, stays a moment, goes away
+swing(sim, 3.6, 0)
+v = sv(sim)
+check('L: a main-hand swing starts the bar: shown, 3.6 seconds, nothing filled yet', v['shown'] and v['text'] == '3.6' and not v['fillShown'], v)
+go(sim, 1.0)
+v = sv(sim)
+check('L: a second later: 2.6 seconds left and 1/3.6 filled', v['text'] == '2.6' and v['fillShown'] and near(v['fillW'], 168 / 3.6, 1.5), v)
+check('L: ... the bar is gold, with the spark on its edge', v['color'][:3] == [1, 0.8, 0.28] and v['sparkShown'], v)
+go(sim, 2.5)
+v = sv(sim)
+check('L: just before the swing is due the text says 0.1 and the colour turns orange', v['text'] == '0.1' and v['color'][:3] == [1, 0.55, 0.18], v)
+go(sim, 0.2)
+v = sv(sim)
+check('L: when the next swing is due the bar is full and says 0.0, and waits a moment', v['shown'] and v['text'] == '0.0' and near(v['fillW'], 168, 0.5), v)
+go(sim, 0.6)
+check('L: ... then it goes away (nothing swung: no target, out of reach, casting)', not sv(sim)['shown'], sv(sim))
+sim.run("PL_RUN(5)")
+check('L: ... and stays away', not sv(sim)['shown'])
+
+# a swing before the last one ran out starts the bar again
+swing(sim, 3.6); go(sim, 1.5); swing(sim, 3.6)
+v = sv(sim)
+check('L: the next swing starts the bar again from the beginning', v['shown'] and v['text'] == '3.6' and not v['fillShown'], v)
+for _ in range(6):                                   # a fight: a swing every 3.6 seconds, the bar never goes away between them
+    go(sim, 3.6); swing(sim, 3.6)
+    if not sv(sim)['shown']:
+        break
+check('L: a long fight of swings keeps the bar up', sv(sim)['shown'])
+go(sim, 2.0)
+v = sv(sim)
+check('L: a faster swing (2.0 s from the event) is drawn with its own length', (swing(sim, 2.0) or True) and sv(sim)['text'] == '2.0', sv(sim))
+
+# L3. the other hands, and a hidden hand
+sim = build()
+swing(sim, 1.8, 1); swing(sim, 2.0, 2)
+check('L: an off-hand or ranged swing does not start the bar', not sv(sim)['shown'] and st(sim)['skipped'] == 2 and st(sim)['used'] == 0 and st(sim)['lastSkip'] == 'hand 2', st(sim))
+sim.run("SEND('PLAYER_SWING', 3.6, SECRET(0))")
+check('L: a hidden hand is taken for the main hand (a paladin has no other)', sv(sim)['shown'] and st(sim)['handHidden'] is True, st(sim))
+
+# L4. where the length of a swing comes from
+# (a) in a fight the game hides its attack speed: the length that comes with the event is used, and remembered
+sim = build()
+sim.run("PCOMBAT(true); PL_RUN(0.2)")
+check('L: in a fight the game hides the attack speed (nothing is read)', sim.run("return issecretvalue((UnitAttackSpeed('player')))") is True)
+swing(sim, 3.2)
+check('L: the length of the event is used (3.2), from the event', near(L(sim, "return PaladinSeals.Swing.State().dur"), 3.2, 0.001) and st(sim)['src'] == 'event' and sv(sim)['text'] == '3.2', st(sim))
+sim.run("PL_RUN(4.5)")
+sim.run("PL_SWING(SECRET(3.2), 0)")
+check('L: a hidden length is replaced by the last length that was known (3.2)', near(st(sim)['dur'], 3.2, 0.001) and st(sim)['src'] == 'last' and sv(sim)['text'] == '3.2', st(sim))
+# (b) a game that hides everything from the start: the weapon's own speed, with haste
+sim = build(world_extra="RESTRICTED = true; IN_COMBAT = true; HASTE = 25")
+check('L: logged in in a fight, the speed printed on the weapon (3.60) with the haste (25 %) is used: 2.88', near(st(sim)['len'], 2.88, 0.001) and st(sim)['lenSrc'] == 'weapon', st(sim))
+sim.run("PL_SWING(SECRET(3.6), 0)")
+check('L: ... for a swing whose length is hidden', sv(sim)['shown'] and sv(sim)['text'] == '2.9' and st(sim)['src'] == 'last', (sv(sim), st(sim)))
+sim = build(world_extra="RESTRICTED = true; IN_COMBAT = true; WEAPON_SPEED = 'Tempo'; TOOLTIP_COMMA = true")
+check('L: the weapon line is read in another language (Tempo 3,60)', near(st(sim)['len'], 3.6, 0.001) and st(sim)['lenSrc'] == 'weapon', st(sim))
+sim = build(world_extra="RESTRICTED = true; IN_COMBAT = true; TOOLTIP_SECRET = true")
+sim.run("PL_SWING(SECRET(3.6), 0)")
+check('L: when nothing can be read the swing is skipped, honestly (no bar)', not sv(sim)['shown'] and st(sim)['skipped'] == 1 and st(sim)['lastSkip'] == 'no swing time known', st(sim))
+sim.run("PL_SWING(3.0, 0)")
+check('L: ... and the first swing that brings its length starts the bar', sv(sim)['shown'] and st(sim)['src'] == 'event' and sv(sim)['text'] == '3.0', st(sim))
+sim = build(world_extra="RESTRICTED = true; IN_COMBAT = true; TOOLTIP_WORKS = false")
+check('L: the weapon\'s tooltip is not ready at login: no length is known yet', st(sim)['len'] is None, st(sim))
+sim.run("TOOLTIP_WORKS = true; PL_SWING(SECRET(3.6), 0)")
+check('L: ... the first swing that needs one asks the weapon again (3.6)', sv(sim)['shown'] and sv(sim)['text'] == '3.6' and st(sim)['src'] == 'weapon', (sv(sim), st(sim)))
+sim = build(world_extra="RESTRICTED = true; IN_COMBAT = true; WEAPON.id = nil")
+sim.run("PL_SWING(SECRET(3.6), 0)")
+check('L: with no weapon in the hand and nothing else known there is no length', not sv(sim)['shown'] and st(sim)['len'] is None, st(sim))
+sim = build(world_extra="KNOB_NO_ATTACK_SPEED()")
+swing(sim, 3.1)
+check('L: a client without UnitAttackSpeed still works from the event', sv(sim)['shown'] and sv(sim)['text'] == '3.1' and st(sim)['game'] is None, st(sim))
+# (c) a length that is not a swing time is not used
+sim = build()
+swing(sim, 9.0)
+check('L: an event length far from the attack speed (9.0 against 3.6) is not used; the game\'s speed is', sv(sim)['text'] == '3.6' and st(sim)['src'] == 'game' and st(sim)['odd'] == 1, st(sim))
+for bad_len in (0, -1, 50):
+    swing(sim, bad_len)
+check('L: zero, negative and absurd lengths never reach the bar', sv(sim)['text'] == '3.6' and st(sim)['odd'] == 1 and st(sim)['used'] == 4, st(sim))
+swing(sim, 3.0)
+check('L: haste inside the allowed range is believed (3.0 against 3.6)', sv(sim)['text'] == '3.0' and st(sim)['src'] == 'event', st(sim))
+# (d) the speed is read again out of combat
+sim = build()
+sim.run("PCOMBAT(true); HASTE = 50; PL_RUN(0.3); PCOMBAT(false); PL_RUN(0.3)")
+check('L: after a fight the speed is read again (haste 50 %: 2.4)', near(st(sim)['game'], 2.4, 0.001), st(sim))
+sim.run("HASTE = 0; FIRE('UNIT_ATTACK_SPEED', 'player'); PL_RUN(0.2)")
+check('L: a change of the attack speed out of combat is picked up', near(st(sim)['game'], 3.6, 0.001), st(sim))
+sim.run("WEAPON.speed = 2.0; FIRE('PLAYER_EQUIPMENT_CHANGED', 16); PL_RUN(0.7)")
+check('L: a new weapon is picked up after half a second (2.0)', near(st(sim)['game'], 2.0, 0.001), st(sim))
+sim.run("WEAPON.speed = 1.5; FIRE('PLAYER_EQUIPMENT_CHANGED', 5); PL_RUN(0.7)")
+check('L: another equipment slot changes nothing', near(st(sim)['game'], 2.0, 0.001), st(sim))
+sim.run("PCOMBAT(true); WEAPON.speed = 3.0; FIRE('PLAYER_EQUIPMENT_CHANGED', 16); PL_RUN(0.7)")
+check('L: a weapon changed in a fight (speed hidden) is read from its tooltip (3.0), and the speed known before is dropped', near(st(sim)['len'], 3.0, 0.001) and st(sim)['lenSrc'] == 'weapon' and st(sim)['game'] is None, st(sim))
+sim.run("PL_SWING(SECRET(3.0), 0)")
+check('L: ... and the next swing uses it', sv(sim)['text'] == '3.0', sv(sim))
+sim = build()
+sim.run("PCOMBAT(true); TOOLTIP_WORKS = false; WEAPON.speed = 1.5; FIRE('PLAYER_EQUIPMENT_CHANGED', 16); PL_RUN(0.7)")
+swing(sim, 1.5)
+check('L: a weapon changed in a fight that cannot be read: the old speed is no reference, the event\'s length (1.5) is used', sv(sim)['text'] == '1.5' and st(sim)['src'] == 'event' and st(sim)['odd'] == 0, st(sim))
+
+# L5. only in combat, the switches, the event is only asked for when it is wanted
+sim = build()
+opt_set(sim, 'Only show in combat', True)
+swing(sim, 3.6)
+check('L: "Only show in combat" keeps the bar away out of combat (hitting a dummy)', not sv(sim)['shown'])
+sim.run("PCOMBAT(true); PL_RUN(0.2)")
+swing(sim, 3.6)
+check('L: ... and shows it in combat', sv(sim)['shown'])
+sim.run("PCOMBAT(false); PL_RUN(0.3)")
+check('L: ... and hides it when the fight ends', not sv(sim)['shown'])
+sim = build()
+swing(sim, 3.6)
+slash(sim, 'swing off'); go(sim, 0.3)
+check('L: /pseal swing off hides the bar and stops listening for swings', not sv(sim)['shown'] and not sv(sim)['listens'] and sim.run("return PaladinSealsDB.swing") is False)
+swing(sim, 3.6)
+check('L: ... swings are not even looked at', not sv(sim)['shown'] and st(sim)['seen'] == 1, st(sim))
+slash(sim, 'swing on'); go(sim, 0.3)
+swing(sim, 3.6)
+check('L: /pseal swing on brings it back', sv(sim)['shown'] and sv(sim)['listens'])
+sim.run("MageSuite.SetSwitch('PaladinSeals', false)"); go(sim, 0.3)
+check('L: the master switch of the addon hides the bar and stops the listening too', not sv(sim)['shown'] and not sv(sim)['listens'])
+swing(sim, 3.6)
+check('L: ... a swing does nothing then', not sv(sim)['shown'])
+sim.run("MageSuite.SetSwitch('PaladinSeals', true)"); go(sim, 0.3)
+swing(sim, 3.6)
+check('L: ... and everything is back when it is switched on', sv(sim)['shown'] and sv(sim)['listens'])
+opt_set(sim, 'Swing timer (auto-attack)', False); go(sim, 0.3)
+check('L: the hub toggle does the same as the command', not sv(sim)['shown'] and not sv(sim)['listens'] and opt_get(sim, 'Swing timer (auto-attack)') is False)
+check('L: ... and the gauges are not touched by it', view(sim)['hud'] and view(sim)['seal']['shown'])
+opt_set(sim, 'Swing timer (auto-attack)', True)
+
+# a client that does not know the event
+sim = build(world_extra="UNKNOWN_EVENTS.PLAYER_SWING = true")
+out = slash(sim, 'swing')
+check('L: a client that does not know PLAYER_SWING: no error, and /pseal swing says so', any('does not know the swing event' in l for l in out) and not sv(sim)['listens'], out)
+check('L: ... the other events are still listened to (the speed is still read)', sim.run("return LISTENS('PLAYER_REGEN_ENABLED')") is True)
+out = slash(sim, 'debug')
+check('L: ... and the report says UNKNOWN', any('UNKNOWN to this client' in l for l in out), out)
+
+# L6. the preview and the unlocked frames
+sim = build()
+slash(sim, 'test'); go(sim, 1.3)
+v = sv(sim)
+check('L: /pseal test also plays swings: half full after 1.3 of 2.6 seconds', v['shown'] and v['text'] == '1.3' and near(v['fillW'], 84, 1.5), v)
+go(sim, 2.3)
+v = sv(sim)
+check('L: ... the made-up swing repeats after a short pause (0.5 s into the second one: 2.1 left)', v['shown'] and v['text'] == '2.1' and near(v['fillW'], 168 * 0.5 / 2.6, 2), v)
+check('L: ... and the preview does not count as a real swing', st(sim)['seen'] == 0 and st(sim)['used'] == 0)
+go(sim, 14)
+check('L: the preview ends by itself, the bar goes away', not sv(sim)['shown'], sv(sim))
+slash(sim, 'swing test'); go(sim, 0.5)
+check('L: /pseal swing test is the same preview', sv(sim)['shown'])
+go(sim, 15)
+slash(sim, 'unlock'); go(sim, 0.4)
+v = sv(sim)
+check('L: unlock shows the bar with a running swing, and its handle takes the mouse', v['shown'] and v['handle'] and v['handleMouse'], v)
+# the drag: the game moves the bar, then OnDragStop saves where it ended
+sim.run("PaladinSealsSwing:ClearAllPoints(); PaladinSealsSwing:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', 900, 500)")
+drag(sim, 'OnDragStop', 'Swing timer: drag to move')
+check('L: dragging the bar saves its own place (an offset from the screen middle)', L(sim, "return { PaladinSealsDB.swingPos.x, PaladinSealsDB.swingPos.y }") == [-60, -40], L(sim, "return PaladinSealsDB.swingPos"))
+v = sv(sim)
+check('L: ... and anchors it there on the standard anchor', v['point'] == {'point': 'CENTER', 'rel': 'UIParent', 'relPoint': 'CENTER', 'x': -60, 'y': -40}, v['point'])
+opt_set(sim, 'Size', 200)
+v = sv(sim)
+check('L: a bigger Size scales the bar and keeps it on the same spot of the screen', v['scale'] == 2 and v['point']['x'] == -30 and v['point']['y'] == -20, v)
+opt_set(sim, 'Size', 100)
+slash(sim, 'lock'); go(sim, 0.3)
+v = sv(sim)
+check('L: lock hides the handle and the demo', not v['shown'] and not v['handle'] and not v['handleMouse'], v)
+slash(sim, 'reset')
+v = sv(sim)
+check('L: reset puts the bar back under the seal ring', v['point']['rel'] == 'PaladinSealsHUD' and sim.run("return PaladinSealsDB.swingPos == nil"), v['point'])
+slash(sim, 'swing off'); slash(sim, 'unlock'); go(sim, 0.3)
+check('L: with the swing timer off, unlocking shows no bar and no handle for it', not sv(sim)['shown'] and not sv(sim)['handle'])
+opt_set(sim, 'Swing timer (auto-attack)', True); go(sim, 0.3)
+check('L: ... switching it on while the frames are unlocked shows the bar and its handle', sv(sim)['shown'] and sv(sim)['handle'] and sv(sim)['handleMouse'], sv(sim))
+opt_set(sim, 'Swing timer (auto-attack)', False); go(sim, 0.3)
+check('L: ... and off again takes both away (the handle must not stay on the screen)', not sv(sim)['shown'] and not sv(sim)['handle'] and not sv(sim)['handleMouse'], sv(sim))
+slash(sim, 'lock')
+
+# L7. options
+sim = build()
+opt_set(sim, 'Bar width', 300); opt_set(sim, 'Bar thickness', 20)
+swing(sim, 2.0); go(sim, 1.0)
+v = sv(sim)
+check('L: Bar width and Bar thickness resize the bar (300 x 20), the fill follows (half of 298)', v['w'] == 300 and v['h'] == 20 and near(v['fillW'], 149, 1.5), v)
+check('L: the steppers answer what is set', opt_get(sim, 'Bar width') == 300 and opt_get(sim, 'Bar thickness') == 20)
+sim.run("PaladinSealsDB.swingW = 5000; PaladinSealsDB.swingH = 1; PaladinSeals.Apply()")
+v = sv(sim)
+check('L: absurd saved sizes are held inside the limits (400 x 6)', v['w'] == 400 and v['h'] == 6, v)
+sim.run("PaladinSealsDB.swingW = 'big'; PaladinSealsDB.swingH = {}; PaladinSeals.Apply()")
+v = sv(sim)
+check('L: ... and rubbish falls back to the defaults', v['w'] == 170 and v['h'] == 14, v)
+opt_set(sim, 'Seconds on the bar', False)
+go(sim, 0.2)
+check('L: "Seconds on the bar" off: the bar has no text', sv(sim)['text'] == '' and opt_get(sim, 'Seconds on the bar') is False, sv(sim))
+opt_set(sim, 'Seconds on the bar', True); go(sim, 0.2)
+check('L: ... and on again: the seconds are back', sv(sim)['text'] != '')
+out = slash(sim, 'swing')
+check('L: /pseal swing says how many swings it saw and used', any('swing timer on' in l and 'Swings seen' in l for l in out), out)
+out = slash(sim, 'help')
+check('L: /pseal help lists the swing command', any('/pseal swing' in l for l in out), out)
+out = slash(sim, 'debug')
+check('L: /pseal debug reports the swing timer (what it listens to, the lengths, the bar)', any(l.startswith('PaladinSeals: swing timer:') or 'swing timer: on' in l for l in out) and any('swing time:' in l for l in out) and any('swing bar:' in l for l in out), out)
+check('L: the commands are listed on the hub page', any('/pseal swing' in c for c in L(sim, "return MageSuite.registry.PaladinSeals.commands")))
+
+# L8. in a fight: nothing protected is touched
+sim = build()
+sim.run("PCOMBAT(true); SECURE_RESET()")
+for i in range(8):
+    sim.run("PL_SWING(%s, %d)" % (3.6 if i % 2 else 'SECRET(3.6)', i % 3 if i > 5 else 0)); go(sim, 1.0)
+slash(sim, 'swing off'); slash(sim, 'swing on'); slash(sim, 'swing test')
+opt_set(sim, 'Bar width', 220); opt_set(sim, 'Seconds on the bar', False)
+sim.run("PaladinSeals.Apply(); PL_RUN(0.5)")
+drag(sim, 'OnDragStart', 'Swing timer: drag to move'); drag(sim, 'OnDragStop', 'Swing timer: drag to move')
+check('L: swings, switching, resizing and moving in a fight touch nothing protected', violations(sim) == [], violations(sim))
+check('L: ... and the bar and the cluster stay plain frames (nothing protected is anchored to them)', sim.run("return PaladinSealsSwing:IsProtected() == false and PaladinSealsHUD:IsProtected() == false"))
+
+# L9. what is saved
+sim = build()
+opt_set(sim, 'Bar width', 200); opt_set(sim, 'Bar thickness', 12); opt_set(sim, 'Seconds on the bar', False); slash(sim, 'swing off')
+sim.run("PaladinSealsDB.swingPos = { x = 10, y = -20 }")
+db = L(sim, "return PaladinSealsDB")
+check('L: the swing settings are plain numbers and flags (width, thickness, text, on/off, place)', db['swingW'] == 200 and db['swingH'] == 12 and db['swingText'] is False and db['swing'] is False and db['swingPos'] == {'x': 10, 'y': -20}, db)
 
 print('\n%d passed, %d failed' % (passed, failed))
 sys.exit(1 if failed else 0)

@@ -61,6 +61,7 @@ local DEFAULTS = {
   enabled = true, spec = "auto", scale = 1, side = "right", combatOnly = false, hideIdle = false,
   seal = true, noSeal = true, shield = true, vengeance = true, hammer = true, lowWarn = 5,
   reminders = true, blessing = "auto", aura = "auto", fury = true,
+  swing = true, swingText = true, swingW = 170, swingH = 14,
 }
 P.DEFAULTS = DEFAULTS
 function P.Opt(k)

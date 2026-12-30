@@ -10,8 +10,12 @@
     plain, PERCENT_PLAIN) with the game's own maths.
   * a state driver "[combat] hide; show" on the reminder row hides it in combat; a protected frame (the reminder buttons and their row) refuses
     every protected call in combat and writes it to VIOLATIONS (secure_sim).
-  * the world moves with PL_STEP(dt) / PL_RUN(seconds): the clock, the buffs that run out (with the game's UNIT_AURA event), the timers and
-    the addon's own ticker.
+  * the swing: the main hand has a speed (WEAPON.speed, printed on it; HASTE percent on top), UnitAttackSpeed tells it (hidden in a fight unless
+    SPEED_PLAIN, or gone with KNOB_NO_ATTACK_SPEED), its tooltip has a "Speed 3.60" line (C_TooltipInfo, TOOLTIP_WORKS / TOOLTIP_SECRET /
+    TOOLTIP_COMMA), PL_SWING(length, hand) sends PLAYER_SWING to the frames that asked for it (UNKNOWN_EVENTS.PLAYER_SWING = true: the client
+    does not know the event and RegisterEvent fails).
+  * the world moves with PL_STEP(dt) / PL_RUN(seconds): the clock, the buffs that run out (with the game's UNIT_AURA event), the timers, the
+    addon's own ticker and the OnUpdate of its frames.
 
     from ps_sim import build, view
     sim = build()                          # a level 60 paladin with Seal of Righteousness, Holy Shield, Hammer of Wrath, Kings, Might ...
@@ -230,6 +234,7 @@ function PL_STEP(dt)
   local t = TIMERS; TIMERS = {}
   for _, fn in ipairs(t) do fn() end
   TICKERS_RUN()
+  UPDATES_RUN(dt)
 end
 function PL_RUN(seconds, dt)
   dt = dt or 0.1
@@ -278,6 +283,56 @@ function UnitHealthPercent(unit, usePredicted, curve)
 end
 function KNOB_NO_HEALTH_PERCENT() UnitHealthPercent = nil end
 
+---------------------------------------------------------------- the swing
+Enum = Enum or {}
+Enum.PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 }
+WEAPON_SPEED = "Speed"
+WEAPON = { id = 12345, speed = 3.6 }          -- what is in the main hand (id nil: nothing), its speed as printed on it
+HASTE = 0                                     -- melee haste in percent
+SPEED_PLAIN = false                           -- true: the game tells the attack speed in a fight too
+TOOLTIP_WORKS, TOOLTIP_SECRET, TOOLTIP_COMMA = true, false, false
+local function attackSpeed() return WEAPON.speed / (1 + HASTE / 100) end
+function UnitAttackSpeed(unit)
+  local v = attackSpeed()
+  if RESTRICTED and not SPEED_PLAIN then return SECRET(v) end
+  return v
+end
+function KNOB_NO_ATTACK_SPEED() UnitAttackSpeed = nil end
+function GetInventoryItemID(unit, slot) if unit == "player" and slot == 16 then return WEAPON.id end end
+function GetMeleeHaste() return HASTE end
+C_TooltipInfo = {
+  GetInventoryItem = function(unit, slot)
+    if not TOOLTIP_WORKS or unit ~= "player" or slot ~= 16 or not WEAPON.id then return nil end
+    local sp = string.format("%.2f", WEAPON.speed)
+    if TOOLTIP_COMMA then sp = sp:gsub("%.", ",") end
+    local function t(x) if TOOLTIP_SECRET then return SECRET(x) end return x end
+    return { lines = { { leftText = t("Mace of Test") }, { leftText = t("Two-Hand"), rightText = t("Mace") },
+                       { leftText = t("180 - 270 Damage"), rightText = t(WEAPON_SPEED .. " " .. sp) }, { leftText = t("(62.5 damage per second)") } } }
+  end,
+}
+UNKNOWN_EVENTS = {}
+do
+  local FM = getmetatable(UIParent).__index
+  local base = FM.RegisterEvent
+  function FM:RegisterEvent(e)
+    if UNKNOWN_EVENTS[e] then error('Frame:RegisterEvent(): Attempt to register unknown event "' .. e .. '"', 2) end
+    return base(self, e)
+  end
+end
+function SEND(e, ...)                          -- an event, to the frames that registered for it
+  for i = LIB_N0 + 1, #ALL do
+    local f = ALL[i]
+    if f._ev and f._ev[e] and f._scripts and f._scripts.OnEvent then f:Fire("OnEvent", e, ...) end
+  end
+end
+function PL_SWING(len, hand) SEND("PLAYER_SWING", len, hand or 0) end
+function UPDATES_RUN(dt)                       -- the OnUpdate of the addon's own frames that are on screen
+  for i = LIB_N0 + 1, #ALL do
+    local f = ALL[i]
+    if f._name and f._name:find("^PaladinSeals") and f._scripts and f._scripts.OnUpdate and f:IsVisible() then f._scripts.OnUpdate(f, dt) end
+  end
+end
+
 ---------------------------------------------------------------- cooldown frames: what they were told to draw
 local Frame = getmetatable(UIParent)
 function Frame:SetCooldown(s, d) self._cd = { start = s, dur = d }; self._cdObj = nil; self._cdCalls = (self._cdCalls or 0) + 1 end
@@ -290,6 +345,10 @@ function Frame:SetDrawEdge(v) self._drawEdge = v end
 function Frame:SetDrawBling(v) self._drawBling = v end
 function Frame:SetDrawSwipe(v) self._drawSwipe = v end
 function Frame:SetHideCountdownNumbers(v) self._hideNumbers = v end
+do                                                                -- (remember whether a frame takes the mouse)
+  local base = Frame.EnableMouse
+  function Frame:EnableMouse(on) self._mouse = (on ~= false); return base(self, on) end
+end
 
 ---------------------------------------------------------------- what the gauges show, as plain values
 local function plain(v) if issecretvalue(v) then return REAL(v) end return v end
@@ -309,6 +368,17 @@ local function gview(g)
     num = fsText(g.num), stack = fsText(g.stack), label = fsText(g.label),
     warn = g.warnF._alphaHidden and REAL(g.warnF._alpha) or alphaOf(g.warnF), warnHidden = g.warnF._alphaHidden and true or false,
     alpha = g.f._alphaHidden and REAL(g.f._alpha) or alphaOf(g.f), alphaHidden = g.f._alphaHidden and true or false,
+  }
+end
+function SVIEW()
+  local b = PaladinSealsSwing
+  local pt = b._points[1]
+  local h = PaladinSeals.Swing.handle
+  return {
+    shown = b._shown ~= false, fillW = b.fill._w, fillShown = b.fill._shown ~= false, sparkShown = b.spark._shown ~= false,
+    text = fsText(b.text), w = b._w, h = b._h, scale = b._scale or 1, color = b.fill._color,
+    point = pt and { point = pt.point, rel = (pt.rel == UIParent) and "UIParent" or (pt.rel and pt.rel._name), relPoint = pt.relPoint, x = pt.x, y = pt.y } or nil,
+    handle = h._shown ~= false, handleMouse = h._mouse and true or false, listens = LISTENS("PLAYER_SWING"),
   }
 end
 function PVIEW()
@@ -342,6 +412,7 @@ def build(klass='PALADIN', saved='nil', world_extra='', learn=True, style='miami
     sim.run("PaladinSealsDB = %s" % saved)
     sim.load(ROOT + '/PaladinSeals/PaladinSeals.lua')
     sim.load(ROOT + '/PaladinSeals/PaladinSealsUI.lua')
+    sim.load(ROOT + '/PaladinSeals/PaladinSealsSwing.lua')
     sim.run("FIRE('PLAYER_LOGIN'); FIRE('PLAYER_ENTERING_WORLD'); PL_RUN(0.5)")
     return sim
 

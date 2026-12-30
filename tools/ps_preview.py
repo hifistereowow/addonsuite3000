@@ -1,5 +1,5 @@
 """Draw the Paladin Seals gauges and reminders in the simulation (a seal, the low-time glow, no seal, Holy Shield, Vengeance, Hammer of Wrath,
-a fight with the game's own timers, the reminder row, unlocked).  The spell icons are stand-ins (a coloured tile with a letter): the game has the real ones.
+a fight with the game's own timers, the swing timer, the reminder row, unlocked).  The spell icons are stand-ins (a coloured tile with a letter): the game has the real ones.
 
     python tools/ps_preview.py [output file]       (default /tmp/ps_preview.png)
 """
@@ -187,6 +187,16 @@ if __name__ == '__main__':
     good_buffs(sim)
     sim.run("SlashCmdList.PALADINSEALS('spec ret'); PL_CAST_SEAL('righteousness'); PL_RUN(12); PL_AURA(20050, { dur = 30, stacks = 3 }); SET_TARGET(14); PL_RUN(4)")
     ps.append(panel(sim, 'Retribution: Vengeance and Hammer of Wrath', 'Vengeance with 3 stacks on the right, the hammer lights up above when the target is under 20%'))
+
+    sim = build()
+    good_buffs(sim)
+    sim.run("PL_CAST_SEAL('righteousness'); PL_RUN(9); PL_SWING(3.6, 0); PL_RUN(1.4)")
+    ps.append(panel(sim, 'Swing timer: filling', 'a swing landed 1.4 seconds ago; the bar fills until the next one is due (3.6 s weapon), the seconds are what is left'))
+
+    sim = build(world_extra="WEAPON.speed = 2.6", saved="{ swingW = 260, swingH = 22 }")
+    good_buffs(sim)
+    sim.run("PL_CAST_SEAL('command'); PL_RUN(9); PCOMBAT(true); PL_RUN(0.2); PL_SWING(SECRET(2.6), 0); PL_RUN(2.3)")
+    ps.append(panel(sim, 'Swing timer: nearly due, in a fight', 'wider and thicker (settings); the length of the swing is hidden by the game in a fight, so the last known one is used'))
 
     sim = build()
     sim.run("PL_RUN(1)")

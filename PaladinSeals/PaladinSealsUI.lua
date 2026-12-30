@@ -238,6 +238,7 @@ hud:SetSize(SEAL_SIZE, SEAL_SIZE)
 hud:SetMovable(true); hud:SetClampedToScreen(true)
 hud:SetFrameStrata("MEDIUM")
 hud:Hide()
+P.hud = hud
 
 local gSeal = NewGauge(hud, SEAL_SIZE)
 gSeal.f:SetPoint("CENTER", hud, "CENTER", 0, 0)
@@ -263,6 +264,7 @@ local function MakeHandle(parent, text)
   h:RegisterForDrag("LeftButton")
   return h
 end
+P.MakeHandle = MakeHandle
 local hudHandle = MakeHandle(hud, "Paladin Seals: drag to move")
 hudHandle:SetPoint("TOPLEFT", hud, "CENTER", -112, 100)
 hudHandle:SetPoint("BOTTOMRIGHT", hud, "CENTER", 112, -52)
@@ -275,6 +277,7 @@ if RegisterStateDriver then pcall(RegisterStateDriver, rem, "visibility", "[comb
 local remHandle = MakeHandle(UIParent, "Reminders: drag to move")
 remHandle:SetSize(4 * REM_SIZE + 3 * REM_GAP + 8, REM_SIZE + 8)
 remHandle:SetPoint("CENTER", rem, "CENTER", 0, 0)
+remHandle.text:ClearAllPoints(); remHandle.text:SetPoint("TOP", remHandle, "BOTTOM", 0, -2)      -- (below: above it is the swing bar)
 
 local remButtons = {}
 local MAX_REMINDERS = 4
@@ -302,6 +305,7 @@ for i = 1, MAX_REMINDERS do remButtons[i] = MakeReminder(i) end
 
 ---------------------------------------------------------------- where things are
 local function Scale() return math.max(0.5, math.min(2.5, tonumber(Opt("scale")) or 1)) end
+P.Scale = Scale
 
 local function LayoutHud()
   local sc = Scale()
@@ -330,6 +334,7 @@ local function SavePos(frame, key)
   local es = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
   if PaladinSealsDB then PaladinSealsDB[key] = { x = floor(cx * es - ux + 0.5), y = floor(cy * es - uy + 0.5) } end
 end
+P.SavePos = SavePos
 
 hudHandle:SetScript("OnDragStart", function() hud:StartMoving() end)
 hudHandle:SetScript("OnDragStop", function() hud:StopMovingOrSizing(); SavePos(hud, "pos"); LayoutHud() end)
@@ -388,6 +393,7 @@ end
 local function Render(now)
   now = now or GetTime()
   if S.test and not S.test.forever and now > S.test.untilT then S.test = nil; HammerUpdate() end
+  if P.Swing then P.Swing.Refresh(now) end                      -- (the swing bar has rules of its own)
   local fake, fakeSpec
   if S.test then fake, fakeSpec = FakeViews(now) end
   local show = Enabled() and (S.unlocked or S.test ~= nil or not Opt("combatOnly") or InCombat())
@@ -531,6 +537,7 @@ end
 local function Apply()
   LayoutHud()
   LayoutRem()
+  if P.Swing then P.Swing.Layout() end
   RemApply(true)
   HammerUpdate()
   Render()
@@ -550,6 +557,7 @@ local function SetUnlocked(on)
   elseif S.test and S.test.forever then S.test = nil end
   hudHandle:SetShown(on); hudHandle:EnableMouse(on)
   remHandle:SetShown(on); remHandle:EnableMouse(on)
+  if P.Swing then P.Swing.SetUnlocked(on) end
   HammerUpdate(); Render()
 end
 
@@ -563,6 +571,7 @@ end
 local function ResetPositions()
   if PaladinSealsDB then PaladinSealsDB.pos, PaladinSealsDB.remPos = nil, nil end
   LayoutHud(); LayoutRem()
+  if P.Swing then P.Swing.ResetPosition() end
 end
 
 ---------------------------------------------------------------- events and the clock
@@ -686,6 +695,8 @@ local function RegisterWithSuite()
   local hiGet, hiSet = Flag("hideIdle")
   local rmGet, rmSet = Flag("reminders")
   local fuGet, fuSet = Flag("fury")
+  local swGet, swSet = Flag("swing")
+  local stGet, stSet = Flag("swingText")
   MageSuite.Register("PaladinSeals", {
     title = "Paladin Seals", shortTitle = "Paladin Seals",
     switch = {
@@ -695,9 +706,9 @@ local function RegisterWithSuite()
       note = function() if S.layoutPending or S.remPending then return "changes when combat ends" end end,
     },
     icon = "Interface\\Icons\\Ability_ThunderBolt", version = Version(),
-    notes = "A ring that runs down with the time left on your Seal, a gauge for Holy Shield (Protection) or Vengeance (Retribution) with its charges or stacks, an icon when Hammer of Wrath can be cast, and reminders (outside combat) for a missing blessing, aura or Righteous Fury. Pick Retribution or Protection, or let it choose by what you have learned. In a fight the game hides the numbers of your buffs from addons; the gauges are then drawn by the game itself.",
-    commands = { "/pseal  - status and help", "/pseal on | off", "/pseal spec auto | ret | prot", "/pseal test  - show a preview", "/pseal unlock | lock  - move the frames",
-                 "/pseal reset  - put the frames back", "/pseal debug  - what the game tells the addon" },
+    notes = "A ring that runs down with the time left on your Seal, a gauge for Holy Shield (Protection) or Vengeance (Retribution) with its charges or stacks, an icon when Hammer of Wrath can be cast, a swing timer for your auto-attack, and reminders (outside combat) for a missing blessing, aura or Righteous Fury. Pick Retribution or Protection, or let it choose by what you have learned. In a fight the game hides the numbers of your buffs from addons; the gauges are then drawn by the game itself.",
+    commands = { "/pseal  - status and help", "/pseal on | off", "/pseal spec auto | ret | prot", "/pseal swing on | off  - the swing timer", "/pseal test  - show a preview",
+                 "/pseal unlock | lock  - move the frames", "/pseal reset  - put the frames back", "/pseal debug  - what the game tells the addon" },
     options = {
       { type = "header", label = "Specialization" },
       { type = "choice", label = "Show the tools for", values = SPEC_LIST, get = SpecGet, set = SpecSet,
@@ -712,8 +723,16 @@ local function RegisterWithSuite()
       { type = "stepper", label = "Red glow when this many seconds are left", min = 0, max = 15, step = 1, fmt = "%d",
         show = function(v) if v == 0 then return "off" end end,
         get = function() return tonumber(Opt("lowWarn")) or 0 end, set = function(v) PaladinSealsDB.lowWarn = v; Render() end },
-      { type = "toggle", label = "Only show in combat", get = coGet, set = coSet },
+      { type = "toggle", label = "Only show in combat", get = coGet, set = coSet, tip = "For the gauges and the swing bar." },
       { type = "toggle", label = "Hide gauges that have nothing to show", get = hiGet, set = hiSet },
+      { type = "header", label = "Swing timer" },
+      { type = "toggle", label = "Swing timer (auto-attack)", get = swGet, set = swSet,
+        tip = "A bar that fills until your next melee swing. It shows while you swing and goes away shortly after you stop. The game tells the addon about each swing, not about haste that appears in a fight or a parry that brings the next swing sooner: the bar corrects itself with the next swing." },
+      { type = "toggle", label = "Seconds on the bar", get = stGet, set = stSet },
+      { type = "stepper", label = "Bar width", min = 100, max = 400, step = 10, fmt = "%d",
+        get = function() return P.Swing and P.Swing.Width() or 170 end, set = function(v) PaladinSealsDB.swingW = v; Apply() end },
+      { type = "stepper", label = "Bar thickness", min = 6, max = 30, step = 2, fmt = "%d",
+        get = function() return P.Swing and P.Swing.Height() or 14 end, set = function(v) PaladinSealsDB.swingH = v; Apply() end },
       { type = "header", label = "Reminders (outside combat)" },
       { type = "toggle", label = "Show icons for buffs that are missing", get = rmGet, set = rmSet,
         tip = "Click an icon to cast the spell. They hide while you fight. A buff from another paladin (or a Greater Blessing) counts." },
@@ -727,7 +746,7 @@ local function RegisterWithSuite()
         get = function() return floor(Scale() * 100 + 0.5) end, set = function(v) PaladinSealsDB.scale = v / 100; Apply() end },
       { type = "choice", label = "Holy Shield / Vengeance gauge on the", values = SIDE.values, get = SIDE.get, set = SIDE.set },
       { type = "toggle", label = "Unlock to move (drag the frames, then lock again)", get = function() return S.unlocked end, set = SetUnlocked },
-      { type = "button", label = "Preview", func = StartTest, tip = "Shows the gauges with made-up values for a few seconds." },
+      { type = "button", label = "Preview", func = StartTest, tip = "Shows the gauges and the swing bar with made-up values for a few seconds." },
       { type = "button", label = "Reset position", func = ResetPositions },
       { type = "text", label = "In a fight the game hides the numbers of your buffs from addons. The ring and the seconds are then drawn by the game itself, the stacks only if the game shows them, and if a buff cannot be followed at all the gauge uses the time of your cast. The reminders are real buttons, so the game hides them while you fight and they update when it ends." },
     },
@@ -740,6 +759,7 @@ Init = function()
   S.unlocked = false
   RegisterAll()
   LayoutHud(); LayoutRem()
+  if P.Swing then P.Swing.Init() end
   RegisterWithSuite()
   if ticker and ticker.Cancel then ticker:Cancel() end
   ticker = C_Timer.NewTicker(0.1, OnTick)
@@ -774,6 +794,7 @@ local function Report()
       tostring(i.none), Fmt(i.instance), Fmt(i.stack), i.hiddenStack and " (game text)" or ""))
   end
   Say(("hammer: %s"):format(S.hammer or "off"))
+  if P.Swing then P.Swing.Report() end
   local names = {}
   for _, r in ipairs(NeededReminders() or {}) do names[#names + 1] = r.name end
   Say("missing buffs: " .. (#names > 0 and table.concat(names, ", ") or "none (or not readable now)"))
@@ -795,6 +816,8 @@ SlashCmdList["PALADINSEALS"] = function(msg)
     local k = (a == "prot" or a == "protection") and "prot" or ((a == "ret" or a == "retribution") and "ret") or ((a == "auto" or a == "automatic") and "auto")
     if k then PaladinSealsDB.spec = k; Apply(); Say("tools for " .. (P.Spec() == "prot" and "Protection" or "Retribution") .. (k == "auto" and " (automatic)" or "") .. ".")
     else Say("/pseal spec auto | ret | prot") end
+  elseif cmd == "swing" then
+    if a == "test" then StartTest() elseif P.Swing then P.Swing.Command(a) end
   elseif cmd == "test" then
     StartTest()
   elseif cmd == "unlock" then
@@ -806,7 +829,7 @@ SlashCmdList["PALADINSEALS"] = function(msg)
   elseif cmd == "debug" then
     Report()
   elseif cmd == "help" or cmd == "?" then
-    Say("/pseal on | off, /pseal spec auto | ret | prot, /pseal test, /pseal unlock | lock, /pseal reset, /pseal debug")
+    Say("/pseal on | off, /pseal spec auto | ret | prot, /pseal swing on | off | test, /pseal test, /pseal unlock | lock, /pseal reset, /pseal debug")
   else
     Status()
   end
