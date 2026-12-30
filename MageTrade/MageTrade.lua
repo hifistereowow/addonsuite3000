@@ -3,7 +3,10 @@
 --  * Both buttons always show while trading. A button with nothing in your bags is greyed out; right-click
 --    on it casts Conjure Water / Conjure Food (highest rank you know), then left-click trades the new stack.
 --  * Left click: add one stack of the selected type.   Shift + left click: fill every free trade slot.
---  * Right click: switch to the next type you carry (for example Conjured Water <-> Conjured Spring Water).
+--  * Hover: a list of the water (or food) you carry opens beside the button. A left click on a line selects that type
+--    (for example Conjured Water <-> Conjured Spring Water). Nothing picked = the best one you carry. A pick is kept as an
+--    item id and lasts as long as that item is in your bags; picking the top line goes back to "the best one you carry".
+--  * Shift + right click: switch to the next type you carry (the same as picking the next line of the list).
 -- Nothing runs per frame. The bags are only read when they change or a trade opens.
 
 if select(2, UnitClass("player")) ~= "MAGE" then return end   -- mage-only
@@ -41,11 +44,20 @@ local function Kind(id, name)
 end
 
 -- state.types[kind] = list of { id, name, icon, total, rank, stacks = { {bag,slot,count}, ... } } sorted best first
-local state = { types = { water = {}, food = {} }, pick = { water = 1, food = 1 } }
+-- state.pick[kind] = the line of that list the button uses. What you picked from the menu is saved as an item id in
+-- MageTradeDB.choice[kind] (nothing saved = the best one you carry, which is line 1).
+local state = { types = { water = {}, food = {} }, pick = { water = 1, food = 1 }, asked = {} }
+local function Chosen(kind) local c = MageTradeDB and MageTradeDB.choice; return c and c[kind] or nil end
+local function Choose(kind, id)
+  if not MageTradeDB then return end
+  MageTradeDB.choice = MageTradeDB.choice or {}
+  MageTradeDB.choice[kind] = id
+end
 
 local function Scan()
   local byKind = { water = {}, food = {} }
   local order = { water = {}, food = {} }
+  state.waiting = false                                   -- true while the game has not told us the level of some item yet
   for bag = 0, (NUM_BAG_SLOTS or 4) do
     for slot = 1, (NumSlots(bag) or 0) do
       local id, count, icon, name, locked = SlotInfo(bag, slot)
@@ -54,9 +66,16 @@ local function Scan()
         if k then
           local e = byKind[k][id]
           if not e then
-            local minLevel = 0
-            if C_Item and C_Item.GetItemInfo then local _, _, _, _, lvl = C_Item.GetItemInfo(id); minLevel = lvl or 0 end
-            e = { id = id, name = name, icon = icon, total = 0, rank = RANK[name:lower()] or (minLevel / 10), stacks = {} }
+            local minLevel, level = 0, nil                -- level: the level the item needs (0 = none; nil = the game has not told us yet)
+            if C_Item and C_Item.GetItemInfo then local _, _, _, _, lvl = C_Item.GetItemInfo(id); if lvl then minLevel = lvl; level = lvl end end
+            if level == nil then                           -- ask for it (once); GET_ITEM_INFO_RECEIVED reads the bags again
+              state.waiting = true
+              if not state.asked[id] then
+                state.asked[id] = true
+                if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+              end
+            end
+            e = { id = id, name = name, icon = icon, level = level, total = 0, rank = RANK[name:lower()] or (minLevel / 10), stacks = {} }
             byKind[k][id] = e; order[k][#order[k] + 1] = e
           end
           e.total = e.total + count
@@ -66,10 +85,13 @@ local function Scan()
     end
   end
   for _, k in ipairs({ "water", "food" }) do
-    table.sort(order[k], function(a, b) return a.rank > b.rank end)
+    table.sort(order[k], function(a, b) if a.rank ~= b.rank then return a.rank > b.rank end return a.id > b.id end)
     for _, e in ipairs(order[k]) do table.sort(e.stacks, function(a, b) return a.count > b.count end) end
     state.types[k] = order[k]
-    if state.pick[k] > #order[k] then state.pick[k] = 1 end
+    local want, at = Chosen(k), nil
+    if want then for i, e in ipairs(order[k]) do if e.id == want then at = i; break end end end
+    if want and not at and #order[k] > 0 then Choose(k, nil) end      -- the one you picked is gone: back to the best you carry
+    state.pick[k] = at or 1
   end
 end
 
@@ -114,6 +136,148 @@ end
 local ui = {}
 local function Theme() return MageSuite and MageSuite.Theme end
 
+-- pick menu: hover a button and a list of what you carry opens beside it (to the right of the button, or to the left when the
+-- buttons sit on the left side of the trade window, so it never covers the trade). A left click on a line selects that type.
+-- Only plain frames are used here: choosing is allowed in combat, and nothing secure is touched.
+local ROW_H, PAD, BRIDGE, CLOSE_DELAY = 26, 6, 14, 0.3
+-- (BRIDGE: an empty strip between the button and the list. It belongs to the list's frame, so the list stays open while the mouse crosses it,
+--  and the list starts clear of the label under the other button.)
+local menus, closing = {}, {}
+local function OpensRight() return Opt("side") ~= "left" end
+
+local function Pick(kind, index)
+  local e = state.types[kind][index]
+  if not e then return end
+  Choose(kind, index > 1 and e.id or nil)            -- the top line is the automatic setting, so a better rank you conjure later is used
+  state.pick[kind] = index
+  ui.Refresh()
+end
+
+local function PaintRow(r)
+  r.bg:SetColorTexture(1, 0.25, 0.7, r.selected and 0.35 or (r.hot and 0.18 or 0))
+  r.check:SetShown(r.selected and true or false)
+end
+
+local function RowTip(r)
+  local e = r.entry
+  if not e then return end
+  GameTooltip:SetOwner(r, OpensRight() and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+  local ok = pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. e.id)
+  if not ok then GameTooltip:SetText(e.name) end
+  local best = r.index == 1
+  GameTooltip:AddLine(r.selected and (best and "Selected: the best one you carry" or "Selected")
+    or (best and "Left-click: use the best one you carry (automatic)" or "Left-click: use this one"), 0.4, 1, 0.8)
+  GameTooltip:Show()
+end
+
+local function MakeRow(menu)
+  local r = CreateFrame("Button", nil, menu)
+  r:SetHeight(ROW_H)
+  r:RegisterForClicks("LeftButtonUp")                -- only the left button selects
+  r.bg = r:CreateTexture(nil, "BACKGROUND"); r.bg:SetAllPoints()
+  r.check = r:CreateTexture(nil, "ARTWORK"); r.check:SetSize(12, 12); r.check:SetPoint("LEFT", 4, 0)
+  r.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+  r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(20, 20); r.icon:SetPoint("LEFT", 20, 0)
+  r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  r.count = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"); r.count:SetPoint("RIGHT", -6, 0)
+  r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
+  r.name:SetJustifyH("LEFT")
+  r.level = r:CreateFontString(nil, "OVERLAY", "GameFontNormal"); r.level:SetJustifyH("LEFT")      -- the level the item needs, in a column after the names
+  r:SetScript("OnClick", function(self, btn)
+    if btn ~= "LeftButton" or not self.index then return end
+    local kind = self.kind
+    Pick(kind, self.index)
+    if menus[kind] then menus[kind]:Hide() end
+    GameTooltip:Hide()
+  end)
+  r:SetScript("OnEnter", function(self) self.hot = true; PaintRow(self); RowTip(self) end)
+  r:SetScript("OnLeave", function(self)
+    self.hot = false; PaintRow(self); GameTooltip:Hide()
+    if ui.LeaveMenu then ui.LeaveMenu(self.kind) end
+  end)
+  return r
+end
+
+local function MakeMenu(kind)
+  local m = CreateFrame("Frame", "MageTradeMenu" .. kind, ui.bar)
+  m:SetFrameStrata("DIALOG"); m:SetClampedToScreen(true); m:EnableMouse(true)
+  m.kind = kind; m.rows = {}
+  m.panel = CreateFrame("Frame", nil, m, "BackdropTemplate")
+  m.panel:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+  m.panel:SetBackdropColor(0.07, 0.01, 0.16, 0.97); m.panel:SetBackdropBorderColor(1, 0.25, 0.7, 1)
+  m:SetScript("OnLeave", function(self) ui.LeaveMenu(self.kind) end)
+  m:Hide()
+  menus[kind] = m
+  return m
+end
+
+local NAME_X = 46                                           -- where a name starts inside a row (check mark, picture)
+local function LayoutMenu(kind)
+  local m, list = menus[kind], state.types[kind]
+  if not m then return end
+  local nameW, levelW, countW = 0, 0, 0
+  for i, e in ipairs(list) do
+    local r = m.rows[i]
+    if not r then r = MakeRow(m.panel); m.rows[i] = r end
+    r.kind, r.index, r.entry, r.selected = kind, i, e, (i == state.pick[kind])
+    r.icon:SetTexture(e.icon); r.name:SetText(e.name); r.count:SetText(e.total)
+    r.level:SetText((e.level and e.level > 0) and ("Lvl " .. e.level) or "")
+    PaintRow(r)
+    r:ClearAllPoints()
+    r:SetPoint("TOPLEFT", m.panel, "TOPLEFT", PAD, -PAD - (i - 1) * ROW_H)
+    r:SetPoint("TOPRIGHT", m.panel, "TOPRIGHT", -PAD, -PAD - (i - 1) * ROW_H)
+    r:Show()
+    nameW = math.max(nameW, r.name:GetStringWidth()); levelW = math.max(levelW, r.level:GetStringWidth()); countW = math.max(countW, r.count:GetStringWidth())
+  end
+  local levelX = NAME_X + nameW + 12                      -- the level column starts right after the longest name
+  for i = 1, #list do
+    local r = m.rows[i]
+    r.level:ClearAllPoints(); r.level:SetPoint("LEFT", r, "LEFT", levelX, 0)
+  end
+  local width = math.max(140, levelX + levelW + (levelW > 0 and 14 or 0) + countW + 6 + 2 * PAD)
+  for i = #list + 1, #m.rows do m.rows[i]:Hide() end
+  m:SetSize(math.ceil(width) + BRIDGE, math.max(1, #list) * ROW_H + 2 * PAD)
+  m.panel:ClearAllPoints()
+  if OpensRight() then
+    m.panel:SetPoint("TOPLEFT", m, "TOPLEFT", BRIDGE, 0); m.panel:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", 0, 0)
+  else
+    m.panel:SetPoint("TOPLEFT", m, "TOPLEFT", 0, 0); m.panel:SetPoint("BOTTOMRIGHT", m, "BOTTOMRIGHT", -BRIDGE, 0)
+  end
+end
+
+local function OpenMenu(kind)
+  local b = ui[kind]
+  if not b or #state.types[kind] == 0 then return end
+  for k, other in pairs(menus) do if k ~= kind then other:Hide() end end
+  local m = menus[kind] or MakeMenu(kind)
+  for _, r in ipairs(m.rows) do r.hot = false end           -- (a row that was hidden under the mouse never told us it was left)
+  LayoutMenu(kind)
+  m:ClearAllPoints()
+  if OpensRight() then m:SetPoint("LEFT", b, "RIGHT", 0, 0) else m:SetPoint("RIGHT", b, "LEFT", 0, 0) end
+  m:Show()
+end
+
+local function CloseMenus() for _, m in pairs(menus) do m:Hide() end end
+
+-- the mouse left the button or the list: a moment later the list closes, unless the mouse is on the other one by then
+function ui.LeaveMenu(kind)
+  if closing[kind] then return end
+  closing[kind] = true
+  C_Timer.After(CLOSE_DELAY, function()
+    closing[kind] = nil
+    local m = menus[kind]
+    if m and m:IsShown() and not (m:IsMouseOver() or (ui[kind] and ui[kind]:IsMouseOver())) then m:Hide() end
+  end)
+end
+
+local function RefreshMenus()                        -- the bags changed while a list is open
+  for kind, m in pairs(menus) do
+    if m:IsShown() then
+      if #state.types[kind] == 0 then m:Hide() else LayoutMenu(kind) end
+    end
+  end
+end
+
 local function MakeButton(kind, label)
   -- secure button: right-click can cast the conjure spell (only set while the bags hold none of that kind)
   local b = CreateFrame("Button", "MageTradeButton" .. kind, ui.bar, "SecureActionButtonTemplate,BackdropTemplate")
@@ -140,7 +304,7 @@ local function MakeButton(kind, label)
     end
     if btn == "RightButton" then          -- plain right-click casts the conjure spell (secure attribute)
       if not (IsShiftKeyDown and IsShiftKeyDown()) then return end
-      if #list > 1 then state.pick[self.kind] = state.pick[self.kind] % #list + 1; ui.Refresh() end
+      if #list > 1 then Pick(self.kind, state.pick[self.kind] % #list + 1) end
       return
     end
     local entry = list[state.pick[self.kind]]
@@ -158,8 +322,9 @@ local function MakeButton(kind, label)
     end
   end)
   b:SetScript("OnEnter", function(self)
+    OpenMenu(self.kind)                              -- the list of what you carry opens beside the button
     local e = state.types[self.kind][state.pick[self.kind]]
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetOwner(self, OpensRight() and "ANCHOR_LEFT" or "ANCHOR_RIGHT")      -- the other side from the list
     local spell = CONJURE[self.kind]
     if not e then
       GameTooltip:SetText("No conjured " .. self.kind .. " in your bags")
@@ -177,10 +342,11 @@ local function MakeButton(kind, label)
     GameTooltip:AddLine("Click: add one stack to the trade", 0.4, 1, 0.8)
     GameTooltip:AddLine("Shift-click: fill all free trade slots", 0.4, 1, 0.8)
     GameTooltip:AddLine("Right-click: conjure more (" .. spell .. ", highest rank)", 0.4, 1, 0.8)
-    if #state.types[self.kind] > 1 then GameTooltip:AddLine("Shift-right-click: other type (" .. #state.types[self.kind] .. " in bags)", 0.7, 0.7, 1) end
+    GameTooltip:AddLine("Pick which one from the list beside the button", 0.7, 0.7, 1)
+    if #state.types[self.kind] > 1 then GameTooltip:AddLine("Shift-right-click: next type (" .. #state.types[self.kind] .. " in bags)", 0.7, 0.7, 1) end
     GameTooltip:Show()
   end)
-  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  b:SetScript("OnLeave", function(self) GameTooltip:Hide(); ui.LeaveMenu(self.kind) end)
   return b
 end
 
@@ -232,11 +398,12 @@ function ui.Refresh()
     end
   end
   if not locked then state.dirty = false end
+  RefreshMenus()
 end
 
 local tradeOpen = false
 local function Update()
-  if not Opt("enabled") or not tradeOpen then if ui.bar then ui.bar:Hide() end return end
+  if not Opt("enabled") or not tradeOpen then CloseMenus(); if ui.bar then ui.bar:Hide() end return end
   Build(); Scan(); Place(); ui.Refresh()
   ui.bar:Show()                                   -- always shown while trading, even with empty bags
 end
@@ -252,7 +419,7 @@ function MageTrade_RegisterSuite()
   MageSuite.Register("MageTrade", {
     title = "Trade Food and Water", shortTitle = "Trade Food and Water",
     icon = "Interface\\Icons\\INV_Misc_Food_73CinnamonRoll", version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageTrade", "Version") or nil end)(),
-    notes = "When a trade window is open, a water button and a food button always appear next to it. Left-click puts a stack into the trade. Right-click always casts the highest rank of Conjure Water or Conjure Food.",
+    notes = "When a trade window is open, a water button and a food button always appear next to it. Left-click puts a stack into the trade. Hover a button to open a list of the water or food you carry and left-click one to use it. Right-click always casts the highest rank of Conjure Water or Conjure Food.",
     switch = {
       label = "Trade buttons",
       help = "Off: no buttons appear next to the trade window. Your settings are kept.",
@@ -267,13 +434,13 @@ function MageTrade_RegisterSuite()
       { type = "stepper", label = "Button size", min = 60, max = 200, step = 10, fmt = "%d%%",
         get = function() return math.floor(Opt("scale") * 100 + 0.5) end,
         set = function(v) MageTradeDB.scale = v / 100; Place() end },
-      { type = "text", label = "Click = one stack. Shift-click = fill all free trade slots. Right-click = conjure more (highest rank you know). Shift-right-click = switch to another type you carry." },
+      { type = "text", label = "Hover a button = a list of the water or food you carry opens beside it; left-click a line to use that one (the top line is the best one and follows new ranks). Click = one stack. Shift-click = fill all free trade slots. Right-click = conjure more (highest rank you know). Shift-right-click = next type you carry." },
     },
   })
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "PLAYER_LOGIN", "TRADE_SHOW", "TRADE_CLOSED", "BAG_UPDATE_DELAYED", "TRADE_PLAYER_ITEM_CHANGED", "PLAYER_REGEN_ENABLED" }) do
+for _, e in ipairs({ "PLAYER_LOGIN", "TRADE_SHOW", "TRADE_CLOSED", "BAG_UPDATE_DELAYED", "TRADE_PLAYER_ITEM_CHANGED", "PLAYER_REGEN_ENABLED", "GET_ITEM_INFO_RECEIVED" }) do
   pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, event)
@@ -281,11 +448,13 @@ ev:SetScript("OnEvent", function(_, event)
     MageTradeDB = MageTradeDB or {}
     if MageSuite then pcall(MageTrade_RegisterSuite) end
   elseif event == "TRADE_SHOW" then
-    tradeOpen = true; wipe(usedAt); Update()
+    tradeOpen = true; wipe(usedAt); CloseMenus(); Update()
   elseif event == "TRADE_CLOSED" then
-    tradeOpen = false; if ui.bar then ui.bar:Hide() end
+    tradeOpen = false; CloseMenus(); if ui.bar then ui.bar:Hide() end
   elseif event == "PLAYER_REGEN_ENABLED" then
     if tradeOpen and state.dirty then Later() end
+  elseif event == "GET_ITEM_INFO_RECEIVED" then
+    if tradeOpen and state.waiting then Later() end            -- only while some level is still unknown: the bags are read again
   elseif tradeOpen then
     Later()
   end
@@ -300,7 +469,9 @@ SlashCmdList.MAGETRADE = function(msg)
     Scan()
     for _, k in ipairs({ "water", "food" }) do
       if #state.types[k] == 0 then say(k .. ": none in bags") end
-      for i, e in ipairs(state.types[k]) do say(("%s %d: %s x%d (%d stacks)%s"):format(k, i, e.name, e.total, #e.stacks, i == state.pick[k] and "  <- selected" or "")) end
+      for i, e in ipairs(state.types[k]) do
+        say(("%s %d: %s%s x%d (%d stacks)%s"):format(k, i, e.name, (e.level and e.level > 0) and (" (level " .. e.level .. ")") or "", e.total, #e.stacks, i == state.pick[k] and "  <- selected" or ""))
+      end
     end
   elseif cmd == "side" and (a == "left" or a == "right") then MageTradeDB.side = a; Place(); say("side: " .. a)
   elseif cmd == "scale" and tonumber(a) then MageTradeDB.scale = math.max(0.5, math.min(2, tonumber(a))); Place(); say("scale " .. MageTradeDB.scale)
