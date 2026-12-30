@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Paladin Seals
+## Notes: A ring that runs down with the time left on your Seal, a gauge for Holy Shield (Protection) or Vengeance (Retribution), an icon for Hammer of Wrath and reminders for missing blessings. Paladins only.
+## Version: 1.0.0
+## Group: MageSuite
+## IconTexture: Interface\Icons\Ability_ThunderBolt
+## OptionalDeps: MageSuite
+## SavedVariables: PaladinSealsDB
+PaladinSeals.lua
+PaladinSealsUI.lua
