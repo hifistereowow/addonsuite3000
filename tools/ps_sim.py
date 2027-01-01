@@ -70,6 +70,8 @@ add({ 20218 }, "Sanctity Aura", "holy damage")
 add({ 25780 }, "Righteous Fury", "threat")
 add({ 99999 }, "Bloodlust", "haste")                 -- (some other buff)
 add({ 99998 }, "Arcane Intellect", "intellect")
+add({ 99997 }, "Holy Strength", "strength for 15 sec")        -- (a weapon enchant's proc)
+add({ 99996 }, "Reckoning", "an extra attack")
 
 KNOWN = {}
 LOCALIZED = nil
@@ -99,7 +101,14 @@ HIDE_FIELDS = true              -- while RESTRICTED: the fields are hidden value
 ASK_BY_NAME, ASK_BY_ID, LIST_WORKS, DURATION_WORKS, COUNT_WORKS = true, true, true, true, true
 INDEX_WORKS = true
 ASKS = { name = 0, id = 0, list = 0, index = 0, duration = 0 }
-C_Secrets = { ShouldAurasBeSecret = function() return RESTRICTED end }
+Enum = Enum or {}
+Enum.SecrecyLevel = { NeverSecret = 0, AlwaysSecret = 1, ContextuallySecret = 2 }
+AURA_SECRECY = 2
+C_Secrets = {
+  ShouldAurasBeSecret = function() return RESTRICTED end,
+  GetSpellAuraSecrecy = function(id) return AURA_SECRECY end,
+  ShouldUnitAuraInstanceBeSecret = function(unit, iid) return (RESTRICTED and HIDE_FIELDS) and true or false end,
+}
 
 local function now() return NOW end
 local function live(a) return a.dur == 0 or a.start + a.dur > now() end
@@ -121,6 +130,7 @@ function DObj:GetRemainingDuration() return out(remaining(self)) end
 function DObj:GetEndTime() return out(self.start + self.dur) end
 function DObj:GetTotalDuration() return out(self.dur) end
 function DObj:EvaluateRemainingDuration(curve) return out(curve:Evaluate(remaining(self))) end
+function DObj:EvaluateTotalDuration(curve) return out(curve:Evaluate(self.dur)) end
 function DObj:EvaluateRemainingPercent(curve) return out(curve:Evaluate(self.dur > 0 and remaining(self) / self.dur or 0)) end
 local function newObj(a) return setmetatable({ start = a.start, dur = a.dur, iid = a.iid, made = now() }, DObj) end
 function REAL_REMAINING(o) return remaining(o) end
@@ -171,11 +181,47 @@ C_UnitAuras.GetAuraApplicationDisplayCount = function(unit, iid, minc, maxc)
   if RESTRICTED then return SECRET(s) end
   return s
 end
+C_UnitAuras.GetAuraDataByAuraInstanceID = function(unit, iid)          -- (the fields are hidden in a fight, the answer itself is not)
+  ASKS.instance = (ASKS.instance or 0) + 1
+  local a = byIid(iid)
+  if not a then return nil end
+  return data(a)
+end
+C_UnitAuras.GetUnitAuraInstanceIDs = function(unit, filter)            -- (plain ids, in a fight too)
+  ASKS.ids = (ASKS.ids or 0) + 1
+  local list = {}
+  for _, a in ipairs(AURAS) do
+    if live(a) and (not tostring(filter or ""):find("PLAYER") or a.mine) then list[#list + 1] = a.iid end
+  end
+  return list
+end
+function KNOB_NO_INSTANCE_API() C_UnitAuras.GetAuraDataByAuraInstanceID = nil end
+function KNOB_NO_IDS_API() C_UnitAuras.GetUnitAuraInstanceIDs = nil end
 function KNOB_NO_COUNT_API() C_UnitAuras.GetAuraApplicationDisplayCount = nil end
 function KNOB_NO_DURATION_API() C_UnitAuras.GetAuraDuration = nil end
 function KNOB_NO_BYID_API() C_UnitAuras.GetPlayerAuraBySpellID = nil end
 function KNOB_NO_BYNAME_API() C_UnitAuras.GetAuraDataBySpellName = nil end
 function KNOB_NO_LIST_API() C_UnitAuras.GetUnitAuras = nil end
+
+-- the game's Cooldown Manager: Vengeance among the Tracked Buffs (CDM_TRACKED), its icon's aura instance readable or hidden (CDM_INSTANCE)
+Enum.CooldownViewerCategory = { Essential = 0, Utility = 1, TrackedBuff = 2, TrackedBar = 3 }
+CDM_TRACKED = false
+CDM_INSTANCE = true
+C_CooldownViewer = {
+  GetCooldownViewerCategorySet = function(cat, allowUnlearned)
+    if cat == Enum.CooldownViewerCategory.TrackedBuff and CDM_TRACKED then return { 901 } end
+    return {}
+  end,
+  GetCooldownViewerCooldownInfo = function(cid)
+    if cid == 901 then return { cooldownID = 901, spellID = 20050, linkedSpellIDs = {}, category = 2, hasAura = true } end
+  end,
+}
+do
+  local item = setmetatable({ cooldownID = 901 }, { __index = function(t, k)
+    if k == "auraInstanceID" and CDM_INSTANCE then local a = PL_FIND("Vengeance"); return a and a.iid end
+  end })
+  BuffIconCooldownViewer = { GetChildren = function() if CDM_TRACKED then return item end end }
+end
 
 -- an own buff of the player, as the game would apply it. o: dur, stacks, mine (false = another paladin's), quiet (no event)
 function PL_AURA(id, o)
@@ -383,7 +429,7 @@ function SVIEW()
 end
 function PVIEW()
   local P = PaladinSeals
-  local v = { hud = PaladinSealsHUD._shown ~= false, seal = gview(P.gauges.seal), spec = gview(P.gauges.spec), hammer = gview(P.gauges.hammer),
+  local v = { hud = PaladinSealsHUD._shown ~= false, seal = gview(P.gauges.seal), spec = gview(P.gauges.spec), hammer = gview(P.gauges.hammer), guess = gview(P.gauges.guess),
               hammerState = P.S.hammer, buttons = {}, remShown = PaladinSealsReminders._shown ~= false }
   for i = 1, 8 do
     local b = _G["PaladinSealsReminder" .. i]

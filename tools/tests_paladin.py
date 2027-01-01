@@ -12,6 +12,8 @@
   J. privacy: nothing but settings in the saved variables, no personal data in the files
   K. a random walk through everything, with the invariants checked after every step
   L. the swing timer: swing events, where the length of a swing comes from (also in a fight), the bar, preview, drag, options, commands
+  M. Vengeance (and the other buffs) followed by their instance: stacks and time after an event, without one, in a fight with hidden names, a guess
+     that the game checks, the Cooldown Manager icon, full updates, calls the game lacks, how often the game is asked, the written record
 
     python tools/tests_paladin.py            (SEED=n  PL_STEPS=n)
 """
@@ -127,8 +129,8 @@ check('A: a paladin gets the hub page "Paladin Seals" with a switch', sim.run("l
 check('A: the hub knows the addon is active', sim.run("local on = MageSuite.IsActive('PaladinSeals'); return on"))
 check('A: the options are a static table (the hub reads them once)', sim.run("return type(MageSuite.registry.PaladinSeals.options) == 'table'"))
 check('A: the page lists its commands', len(L(sim, "return MageSuite.registry.PaladinSeals.commands")) >= 6)
-check('A: the saved variables start with just the buff durations table', L(sim, "local n = 0; for k in pairs(PaladinSealsDB) do n = n + 1 end return n") == 1 and
-      sim.run("return type(PaladinSealsDB.buffDur) == 'table'"))
+check('A: the saved variables start with just the buff durations table and the written record (one line: the session start)', L(sim, "local n = 0; for k in pairs(PaladinSealsDB) do n = n + 1 end return n") == 2 and
+      sim.run("return type(PaladinSealsDB.buffDur) == 'table' and type(PaladinSealsDB.log) == 'table' and #PaladinSealsDB.log == 1 and PaladinSealsDB.log[1]:find('session start') ~= nil"))
 check('A: the HUD, its three gauges and the reminder row exist', sim.run("return PaladinSealsHUD ~= nil and PaladinSeals.gauges.seal ~= nil and PaladinSeals.gauges.spec ~= nil and PaladinSeals.gauges.hammer ~= nil and PaladinSealsReminders ~= nil"))
 check('A: the reminder row is protected (it holds secure buttons) and has the visibility driver', sim.run("return IS_PROTECTED(PaladinSealsReminders) and PaladinSealsReminders._driver == '[combat] hide; show'"))
 check('A: the gauges are not protected (they may change in a fight)', not sim.run("return IS_PROTECTED(PaladinSealsHUD)"))
@@ -241,7 +243,7 @@ def combat_sim(**knobs):
 sim = combat_sim()
 sim.run("PCOMBAT(true)"); go(sim, 0.3)
 s = sealv(sim)
-check('D: a seal that was up when the fight began keeps its ring', trk(sim)['key'] == 'righteousness' and s['ring']['mode'] == 'time' and near(s['ring']['left'], 27.7, 0.6), (s['ring'], trk(sim)))
+check('D: a seal that was up when the fight began keeps its ring (from its instance: the game\'s timer)', trk(sim)['key'] == 'righteousness' and s['ring']['mode'] in ('time', 'obj') and near(s['ring']['left'], 27.7, 0.6), (s['ring'], trk(sim)))
 sim.run("PL_CAST_SEAL('command')"); go(sim, 0.3)
 s = sealv(sim)
 t = trk(sim)
@@ -309,7 +311,7 @@ sim.run("PL_CAST_SEAL('command')"); go(sim, 0.3)
 check('D: casting the same seal again in a fight starts the ring again', trk(sim)['key'] == 'command' and near(sealv(sim)['ring']['left'], 29.7, 0.6), sealv(sim)['ring'])
 sim.run("PL_CAST_SEAL('righteousness', { order = 'aura_first' })"); go(sim, 0.3)
 check('D: an aura that comes before the cast event is the same seal', trk(sim)['key'] == 'righteousness' and sealv(sim)['ring']['mode'] == 'obj')
-sim.run("FIRE('PLAYER_DEAD'); PL_RUN(0.2)")
+sim.run("PL_CLEAR_AURAS(); FIRE('PLAYER_DEAD'); PL_RUN(0.2)")               # (death takes every buff)
 check('D: dying in a fight clears it (and is certain)', trk(sim)['key'] is None and trk(sim)['none'] is True)
 
 sim = combat_sim()
@@ -642,8 +644,11 @@ sim.run("PL_SWING(3.6, 0); PL_RUN(1); PaladinSealsDB.swingPos = { x = 5, y = -5 
 sim.run("PaladinSeals.Apply()")
 db = L(sim, "return PaladinSealsDB")
 ALLOWED = {'enabled', 'spec', 'scale', 'side', 'combatOnly', 'hideIdle', 'seal', 'noSeal', 'shield', 'vengeance', 'hammer', 'lowWarn',
-           'reminders', 'blessing', 'aura', 'fury', 'buffDur', 'pos', 'remPos', 'swing', 'swingText', 'swingW', 'swingH', 'swingPos'}
-check('J: the saved variables hold settings only (known keys)', set(db) <= ALLOWED, set(db) - ALLOWED)
+           'reminders', 'blessing', 'aura', 'fury', 'buffDur', 'pos', 'remPos', 'swing', 'swingText', 'swingW', 'swingH', 'swingPos', 'log'}
+check('J: the saved variables hold settings only (known keys) and the short written record', set(db) <= ALLOWED, set(db) - ALLOWED)
+LOGRE = re.compile(r'^\d+ (calm|fight) [a-z0-9 .,:=+/()-]*$')
+check('J: the written record is lines of plain words and numbers (no names), at most 60', isinstance(db.get('log'), list) and 0 < len(db['log']) <= 60 and all(isinstance(x, str) and LOGRE.match(x) for x in db['log']), db.get('log'))
+db = {k: v for k, v in db.items() if k != 'log'}
 
 
 def strings(o, out):
@@ -707,7 +712,8 @@ def walk(seed, steps):
         elif a == 'shield':
             code = "PL_CAST(20925); local h = PL_FIND('Holy Shield'); if h then PL_REMOVE(h) end; PL_AURA(20925, { dur = 10, stacks = 4 })"
         elif a == 'veng':
-            code = "local v = PL_FIND('Vengeance'); if v then PL_UPDATE(v, { stacks = math.min(5, v.stacks + 1), restart = true }) else PL_AURA(20050, { dur = 30, stacks = 1 }) end"
+            q = r.choice(['true', 'false', 'false'])
+            code = "local v = PL_FIND('Vengeance'); if v then PL_UPDATE(v, { stacks = math.min(5, v.stacks + 1), restart = true }, %s) else PL_AURA(20050, { dur = 30, stacks = 1, quiet = %s }) end" % (q, q)
         elif a == 'remove':
             code = "if #AURAS > 0 then PL_REMOVE(AURAS[math.random(#AURAS)]) end"
         elif a == 'other':
@@ -722,7 +728,7 @@ def walk(seed, steps):
         elif a == 'run':
             code = "PL_RUN(%s)" % r.choice([0.1, 0.3, 1, 2.5, 7, 15, 31])
         elif a == 'knob':
-            code = "%s = %s" % (r.choice(['ASK_BY_NAME', 'ASK_BY_ID', 'LIST_WORKS', 'DURATION_WORKS', 'COUNT_WORKS', 'HIDE_FIELDS', 'HEALTH_SECRET', 'PERCENT_PLAIN', 'INDEX_WORKS']), r.choice(['true', 'false']))
+            code = "%s = %s" % (r.choice(['ASK_BY_NAME', 'ASK_BY_ID', 'LIST_WORKS', 'DURATION_WORKS', 'COUNT_WORKS', 'HIDE_FIELDS', 'HEALTH_SECRET', 'PERCENT_PLAIN', 'INDEX_WORKS', 'CDM_TRACKED', 'CDM_INSTANCE']), r.choice(['true', 'false']))
         elif a == 'option':
             lab = r.choice(['Swing timer (auto-attack)', 'Seconds on the bar', 'Seal timer', 'Warn when I have no seal in a fight', 'Holy Shield and its charges (Protection)', 'Vengeance and its stacks (Retribution)',
                             'Hammer of Wrath icon when the target is low', 'Only show in combat', 'Hide gauges that have nothing to show', 'Show icons for buffs that are missing', 'Righteous Fury (Protection)'])
@@ -752,7 +758,10 @@ def walk(seed, steps):
         vv = view(sim)
         if combat and vv['remShown']:
             return ('row shown in combat', None, log[-6:], i)
-        for g in ('seal', 'spec'):
+        gg = vv['guess']
+        if gg['shown'] and gg['alpha'] > 0 and not gg['alphaHidden']:
+            return ('a guessed buff is drawn without the game\'s own check', gg, log[-6:], i)
+        for g in ('seal', 'spec', 'guess'):
             r_ = vv[g]['ring']
             if r_['mode'] == 'time' and r_['left'] > r_['total'] + 0.05:
                 return ('ring beyond its total', r_, log[-6:], i)
@@ -767,7 +776,7 @@ def walk(seed, steps):
         if sw['text'] is not None and not re.fullmatch(r'(\d+\.\d)?', sw['text']):
             return ('swing text is not a time', sw, log[-6:], i)
     # settle: out of combat, plain, time to flush, then the picture must match the buffs
-    sim.run("ASK_BY_NAME = true; ASK_BY_ID = true; LIST_WORKS = true; HIDE_FIELDS = true; INDEX_WORKS = true; DURATION_WORKS = true; COUNT_WORKS = true; HEALTH_SECRET = false")
+    sim.run("ASK_BY_NAME = true; ASK_BY_ID = true; LIST_WORKS = true; HIDE_FIELDS = true; INDEX_WORKS = true; DURATION_WORKS = true; COUNT_WORKS = true; HEALTH_SECRET = false; CDM_TRACKED = false; CDM_INSTANCE = true")
     sim.run("SlashCmdList.PALADINSEALS('lock'); SlashCmdList.PALADINSEALS('on')")
     sim.run("PCOMBAT(false); PL_RUN(1.0)")
     sim.run("PaladinSealsDB.enabled = true; PaladinSeals.Apply(); PL_RUN(0.5)")
@@ -1033,6 +1042,256 @@ opt_set(sim, 'Bar width', 200); opt_set(sim, 'Bar thickness', 12); opt_set(sim, 
 sim.run("PaladinSealsDB.swingPos = { x = 10, y = -20 }")
 db = L(sim, "return PaladinSealsDB")
 check('L: the swing settings are plain numbers and flags (width, thickness, text, on/off, place)', db['swingW'] == 200 and db['swingH'] == 12 and db['swingText'] is False and db['swing'] is False and db['swingPos'] == {'x': 10, 'y': -20}, db)
+
+
+# ================================================================ M. Vengeance follows the buff: stacks and time, in and out of a fight
+def ret_sim(**knobs):
+    sim = build(world_extra="LEARN({ 20049 })")
+    slash(sim, 'spec ret'); go(sim, 0.3)
+    for k, v in knobs.items():
+        sim.run("%s = %s" % (k, 'true' if v is True else 'false' if v is False else v))
+    return sim
+
+
+def vg(sim):
+    """the gauge that carries Vengeance on screen (the guess gauge when the buff was only guessed), its track, and the gauge underneath"""
+    v = view(sim); t = trk(sim, 'veng')
+    return (v['guess'] if t['how'] == 'guess' else v['spec']), t, v['spec']
+
+
+def upd(sim, stacks, restart=True, quiet=False):
+    sim.run("PL_UPDATE(PL_FIND('Vengeance'), { stacks = %d, restart = %s }%s)" % (stacks, 'true' if restart else 'false', ', true' if quiet else ''))
+
+
+# M1. out of a fight, everything plain
+sim = ret_sim()
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.2)
+g, t, _ = vg(sim)
+check('M1: Vengeance out of a fight: 1 stack and a 30 s ring, plain numbers', g['stack'] == '1' and near(g['ring']['total'], 30, 0.01) and t['src'] == 'aura' and t['how'] == 'read', (g, t))
+upd(sim, 2, quiet=True); go(sim, 0.3)
+g, t, _ = vg(sim)
+check('M1: a stack the game did not announce is seen within a third of a second (the number was stale before)', g['stack'] == '2' and near(g['ring']['left'], 29.8, 0.5), (g['stack'], g['ring']))
+upd(sim, 3)
+check('M1: with the game\'s event the new stack is on the gauge at once (no time passes)', vg(sim)[0]['stack'] == '3' and near(vg(sim)[0]['ring']['left'], 30, 0.2), vg(sim)[0])
+go(sim, 12)
+upd(sim, 4)
+g = vg(sim)[0]
+check('M1: a refresh starts the ring again at once', g['stack'] == '4' and near(g['ring']['left'], 30, 0.2), g['ring'])
+upd(sim, 5, quiet=True); go(sim, 0.2)
+check('M1: ... also when the game did not say so', vg(sim)[0]['stack'] == '5' and near(vg(sim)[0]['ring']['left'], 29.8, 0.4), vg(sim)[0])
+go(sim, 31)
+g, t, _ = vg(sim)
+check('M1: after 30 s it is gone', t['key'] is None, t)
+check('M1: ... and the gauge is dim with no number', vg(sim)[2]['desat'] and vg(sim)[2]['stack'] == '' and vg(sim)[2]['ring']['mode'] == 'none')
+
+# M2. in a fight, the game answers for the buff by its name (hidden numbers)
+sim = ret_sim()
+sim.run("PCOMBAT(true)"); go(sim, 0.3)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.3)
+g, t, _ = vg(sim)
+check('M2: in a fight: found, the ring is the game\'s timer, the stack is the game\'s text', t['key'] == 'vengeance' and g['ring']['mode'] == 'obj' and g['stack'] == '1', (g, t))
+upd(sim, 2, quiet=True); go(sim, 0.3)
+check('M2: a stack the game did not announce shows within a third of a second', vg(sim)[0]['stack'] == '2', vg(sim)[0]['stack'])
+go(sim, 8)
+upd(sim, 3, quiet=True); go(sim, 0.7)
+g = vg(sim)[0]
+check('M2: a refresh the game did not announce restarts the ring within a second', g['stack'] == '3' and near(g['ring']['left'], 29.5, 0.7), g['ring'])
+upd(sim, 4)
+check('M2: with the event both are right at once', vg(sim)[0]['stack'] == '4' and near(vg(sim)[0]['ring']['left'], 30, 0.2), vg(sim)[0])
+sim.run("PCOMBAT(false)"); go(sim, 0.5)
+g, t, _ = vg(sim)
+check('M2: after the fight the numbers are plain again', t['src'] == 'aura' and g['stack'] == '4' and g['ring']['mode'] == 'time', (t, g['ring']))
+
+# M3. in a fight, the game answers nothing by name, id or list: the buff is found among the new buffs
+HIDDEN = dict(ASK_BY_NAME=False, ASK_BY_ID=False)
+sim = ret_sim(**HIDDEN)
+sim.run("PL_AURA(25780, { dur = 0 }); PL_AURA(20217, { dur = 300 })"); go(sim, 0.5)     # (Righteous Fury and a blessing, on before the fight)
+sim.run("PCOMBAT(true)"); go(sim, 0.5)
+check('M3: the buffs that were on before the fight are not taken for Vengeance', trk(sim, 'veng')['key'] is None and trk(sim, 'veng')['instance'] is None, trk(sim, 'veng'))
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })")
+g, t, under = vg(sim)
+check('M3: a new hidden buff of ours in a fight is followed as Vengeance at once: 1 stack, the game\'s timer, 30 s', t['how'] == 'guess' and t['key'] == 'vengeance' and g['shown'] and g['stack'] == '1' and g['ring']['mode'] == 'obj' and near(g['ring']['total'], 30, 0.01), (g, t))
+check('M3: ... drawn over the dim gauge (which stays dim), through the game\'s own check of the total time (hidden answer 1)', under['desat'] and under['stack'] == '' and g['alphaHidden'] and g['alpha'] == 1, (g['alpha'], g['alphaHidden'], under['desat']))
+go(sim, 0.3)
+check('M3: the number of seconds is a hidden number the addon never read', vg(sim)[0]['num'] in ('30', '29') and sim.run("return PaladinSeals.gauges.guess.num._textHidden") is True)
+upd(sim, 2)
+check('M3: the next stack: 2, and the ring starts again, at once', vg(sim)[0]['stack'] == '2' and near(vg(sim)[0]['ring']['left'], 30, 0.2), vg(sim)[0])
+go(sim, 6)
+upd(sim, 3, quiet=True); go(sim, 0.7)
+g = vg(sim)[0]
+check('M3: stacks and refreshes that were not announced are followed too', g['stack'] == '3' and near(g['ring']['left'], 29.5, 0.7), (g['stack'], g['ring']))
+sim.run("PL_REMOVE(PL_FIND('Vengeance'))"); go(sim, 0.3)
+g, t, under = vg(sim)
+check('M3: when the buff goes the guess gauge is given up and the gauge is dim', t['key'] is None and not view(sim)['guess']['shown'] and under['desat'], (t, view(sim)['guess']['shown']))
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.3)
+check('M3: the next proc is found again', trk(sim, 'veng')['how'] == 'guess' and vg(sim)[0]['stack'] == '1')
+sim.run("PCOMBAT(false)"); go(sim, 0.5)
+g, t, under = vg(sim)
+check('M3: after the fight the names are readable: the buff is read, the guess gauge is gone', t['how'] == 'read' and t['src'] == 'aura' and not view(sim)['guess']['shown'] and under['stack'] == '1' and under['ring']['mode'] == 'time', (t, under['stack'], view(sim)['guess']['shown']))
+
+# M4. a wrong guess is invisible, and the right buff takes its place
+sim = ret_sim(**HIDDEN)
+sim.run("PCOMBAT(true)"); go(sim, 0.5)
+sim.run("PL_AURA(99997, { dur = 15, stacks = 0 })"); go(sim, 0.3)        # (an enchant's proc, 15 s: not Vengeance)
+g, t, under = vg(sim)
+check('M4: another proc of ours (15 s) is taken for Vengeance at first ...', t['how'] == 'guess' and t['key'] == 'vengeance', t)
+check('M4: ... but the game\'s check of its total time says no (hidden answer 0): nothing shows, the dim gauge stays', g['alphaHidden'] and g['alpha'] == 0 and under['desat'], (g['alpha'], g['alphaHidden']))
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.3)
+check('M4: a second new buff does not take the place of the first until it proves itself', trk(sim, 'veng')['instance'] == L(sim, "return PL_FIND('Holy Strength').iid"), trk(sim, 'veng'))
+upd(sim, 2); go(sim, 0.3)
+g, t, under = vg(sim)
+check('M4: the one that keeps being updated is the proc: it takes over (the game says 30 s: shown)', t['instance'] == L(sim, "return PL_FIND('Vengeance').iid") and g['alpha'] == 1 and g['stack'] == '2', (t, g['alpha'], g['stack']))
+sim.run("PL_REMOVE(PL_FIND('Holy Strength'))"); go(sim, 0.3)
+check('M4: the wrong one going away changes nothing', trk(sim, 'veng')['instance'] == L(sim, "return PL_FIND('Vengeance').iid") and vg(sim)[0]['stack'] == '2')
+
+# M5. a seal cast in a fight is not Vengeance
+for order in ('cast_first', 'aura_first'):
+    sim = ret_sim(**HIDDEN)
+    sim.run("PCOMBAT(true)"); go(sim, 0.5)
+    sim.run("PL_CAST_SEAL('command', { order = %r })" % order)
+    check('M5: at the very moment the seal aura arrives (%s) it is not taken for Vengeance, and nothing is drawn for it' % order, trk(sim, 'veng')['instance'] is None and not view(sim)['guess']['shown'], (trk(sim, 'veng'), view(sim)['guess']['shown']))
+    go(sim, 1.5)
+    check('M5: a seal cast in a fight (%s) is the seal\'s, not Vengeance' % order, trk(sim)['key'] == 'command' and trk(sim, 'veng')['instance'] is None and trk(sim, 'veng')['key'] is None, (trk(sim), trk(sim, 'veng')))
+    sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.3)
+    check('M5: ... and Vengeance right after it is found (%s)' % order, trk(sim, 'veng')['how'] == 'guess' and trk(sim, 'veng')['instance'] == L(sim, "return PL_FIND('Vengeance').iid") and trk(sim)['key'] == 'command')
+
+# M6. the Cooldown Manager knows the buff exactly
+sim = ret_sim(**HIDDEN)
+sim.run("CDM_TRACKED = true; PCOMBAT(true)"); go(sim, 0.5)
+sim.run("PL_AURA(99997, { dur = 15 })"); go(sim, 0.3)                      # (something else first)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.7)
+g, t, under = vg(sim)
+check('M6: Vengeance in Tracked Buffs: its instance is taken from the game\'s icon (not guessed), even after another proc', t['how'] == 'cdm' and t['instance'] == L(sim, "return PL_FIND('Vengeance').iid") and g['stack'] == '1', (t, g['stack']))
+check('M6: ... and shown on the gauge itself, with no guess gauge', not view(sim)['guess']['shown'] and under['stack'] == '1' and under['ring']['mode'] == 'obj' and not under['desat'], (view(sim)['guess']['shown'], under['stack']))
+sim = ret_sim(**HIDDEN)
+sim.run("CDM_TRACKED = true; CDM_INSTANCE = false; PCOMBAT(true)"); go(sim, 0.5)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.7)
+check('M6: the icon is there but its instance is hidden: the guess takes over', trk(sim, 'veng')['how'] == 'guess' and vg(sim)[0]['stack'] == '1', trk(sim, 'veng'))
+
+# M7. the ids change (the game hands out new ones)
+sim = ret_sim(**HIDDEN)
+sim.run("PCOMBAT(true)"); go(sim, 0.5)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 2 })"); go(sim, 0.3)
+sim.run("for _, a in ipairs(AURAS) do NEXT_IID = NEXT_IID + 1; a.iid = NEXT_IID end; FIRE('UNIT_AURA', 'player', { isFullUpdate = true })"); go(sim, 0.4)
+check('M7: after a full update with new instance ids the old binding is dropped (nothing invented)', trk(sim, 'veng')['key'] is None and not view(sim)['guess']['shown'], trk(sim, 'veng'))
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.3)
+check('M7: ... and the next proc is found with its new id', trk(sim, 'veng')['how'] == 'guess' and vg(sim)[0]['stack'] == '1')
+sim.run("PCOMBAT(false); for _, a in ipairs(AURAS) do NEXT_IID = NEXT_IID + 1; a.iid = NEXT_IID end; FIRE('UNIT_AURA', 'player', { isFullUpdate = true })"); go(sim, 0.5)
+check('M7: out of the fight a full update is simply read again', trk(sim, 'veng')['how'] == 'read' and vg(sim)[0]['stack'] == '1', trk(sim, 'veng'))
+
+# M8. calls the game does not have
+sim = ret_sim(**HIDDEN)
+sim.run("KNOB_NO_INSTANCE_API(); PCOMBAT(true)"); go(sim, 0.5)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.3)
+upd(sim, 2, quiet=True); go(sim, 0.7)
+check('M8: without the call for a whole aura by its id the game\'s timer and text are still asked for by the id', trk(sim, 'veng')['how'] == 'guess' and vg(sim)[0]['stack'] == '2' and near(vg(sim)[0]['ring']['left'], 29.5, 0.7), (trk(sim, 'veng'), vg(sim)[0]['stack']))
+sim = ret_sim(**HIDDEN)
+sim.run("KNOB_NO_IDS_API(); PCOMBAT(true)"); go(sim, 0.5)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.5)
+check('M8: without the list of own buff ids nothing can be found and nothing is invented', trk(sim, 'veng')['key'] is None and vg(sim)[2]['desat'] and not view(sim)['guess']['shown'], trk(sim, 'veng'))
+sim = ret_sim(**HIDDEN, DURATION_WORKS=False)
+sim.run("PCOMBAT(true)"); go(sim, 0.5)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.5)
+g = view(sim)['guess']
+check('M8: a guess that can not be checked (no game timer) is never shown', not g['shown'] or (g['alpha'] == 0 and not g['alphaHidden']), g)
+sim = ret_sim(**HIDDEN)
+sim.run("AURA_SECRECY = 0; KNOB_NO_IDS_API(); C_Secrets.ShouldUnitAuraInstanceBeSecret = nil; PCOMBAT(true)"); go(sim, 0.3)
+check('M8: a game without the secrecy calls is no problem', sim.missing() == {}, sim.missing())
+
+# M9. a fight with everything readable
+sim = ret_sim(HIDE_FIELDS=False)
+sim.run("PCOMBAT(true)"); go(sim, 0.3)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.2)
+upd(sim, 2, quiet=True); go(sim, 0.3)
+g, t, _ = vg(sim)
+check('M9: fields that stay readable in a fight are read, and a quiet stack shows within a third of a second', t['src'] == 'aura' and t['how'] == 'read' and g['stack'] == '2' and g['ring']['mode'] == 'time', (t, g))
+
+# M10. other specializations and the other gauges get the same care
+sim = build()
+slash(sim, 'spec prot'); go(sim, 0.3)
+sim.run("PL_CAST(20925); PL_AURA(20925, { dur = 10, stacks = 4 })"); go(sim, 0.3)
+sim.run("PL_UPDATE(PL_FIND('Holy Shield'), { stacks = 2 }, true)"); go(sim, 0.3)
+check('M10: Holy Shield charges used without an event from the game show within a third of a second', specv(sim)['stack'] == '2', specv(sim))
+sim.run("PCOMBAT(true)"); go(sim, 0.3)
+sim.run("PL_UPDATE(PL_FIND('Holy Shield'), { stacks = 1 }, true)"); go(sim, 0.3)
+check('M10: ... in a fight too', specv(sim)['stack'] == '1', specv(sim))
+sim = build()
+sim.run("PL_CAST_SEAL('righteousness')"); go(sim, 12)
+sim.run("PL_UPDATE(PL_FIND('Seal of Righteousness'), { restart = true }, true)"); go(sim, 0.5)
+check('M10: a seal that was refreshed without an event gets its full ring back within half a second', near(sealv(sim)['ring']['left'], 29.5, 0.7), sealv(sim)['ring'])
+
+# M11. how often the game is asked (a fight of a minute)
+sim = ret_sim(**HIDDEN)
+sim.run("PCOMBAT(true); PL_AURA(20050, { dur = 30, stacks = 1 }); ASKS.instance = 0; ASKS.ids = 0; ASKS.list = 0; ASKS.index = 0; ASKS.duration = 0"); go(sim, 10)
+n = L(sim, "return ASKS")
+check('M11: in ten seconds of a fight the game is asked for the buff by its id about ten times a second, for the list of ids not more than that',
+      n['instance'] <= 160 and n['instance'] >= 60 and n['ids'] <= 260 and n['list'] <= 40 and n['duration'] <= 120, n)
+
+sim = build()
+slash(sim, 'spec prot'); go(sim, 1.0)
+sim.run("ASKS.ids = 0; ASKS.instance = 0; PCOMBAT(true)"); go(sim, 10)
+sim.run("PL_CAST(20925); PL_AURA(20925, { dur = 10, stacks = 4 })"); go(sim, 5)
+n = L(sim, "return ASKS")
+check('M11: a Protection paladin never has the list of own buff ids read (that is only for the Vengeance search), and asks for Holy Shield by its id', n['ids'] == 0 and 0 < n['instance'] <= 120, n)
+
+# M12. what is written down
+sim = ret_sim(**HIDDEN)
+sim.run("PCOMBAT(true)"); go(sim, 0.5)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.5)
+upd(sim, 2); go(sim, 0.3)
+sim.run("PL_REMOVE(PL_FIND('Vengeance'))"); go(sim, 0.3)
+log = L(sim, "return PaladinSealsDB.log")
+check('M12: the record says what happened: the session, the Cooldown Manager icon, the guess, its end', any('session start' in l for l in log) and any('cooldown manager icon missing' in l for l in log) and any('guess id' in l for l in log) and any(' went' in l or 'not there any more' in l for l in log), log)
+check('M12: ... in plain words and numbers only, at most 60 lines', 0 < len(log) <= 60 and all(LOGRE.match(x) for x in log), [x for x in log if not LOGRE.match(x)])
+check('M12: ... and a buff that is followed does not fill it (one line for the same news)', len([l for l in log if 'guess id' in l]) <= 2, log)
+out = slash(sim, 'log')
+check('M12: /pseal log shows the last lines', any('log' in l and 'lines' in l for l in out) and any('guess id' in l for l in out), out)
+out = slash(sim, 'log clear')
+check('M12: /pseal log clear empties it', any('cleared' in l for l in out) and L(sim, "return #PaladinSealsDB.log") == 0, out)
+sim.run("for i = 1, 100 do PaladinSeals.Log('x ' .. i) end")
+check('M12: it never holds more than 60 lines', L(sim, "return #PaladinSealsDB.log") == 60)
+out = slash(sim, 'debug')
+check('M12: /pseal debug tells what the game hides about these buffs and whether the Cooldown Manager icon is there', any('what the game hides about a buff' in l and 'Vengeance ContextuallySecret' in l for l in out) and any('Cooldown Manager icon' in l for l in out), out)
+check('M12: ... and how the buff was found and when it was last looked at', any('veng:' in l and 'looked at' in l for l in out), out)
+check('M12: the hub page lists /pseal log', any('/pseal log' in c for c in L(sim, "return MageSuite.registry.PaladinSeals.commands")))
+
+# M13. no events reach the addon at all (only the clock): the buff is still found and followed
+sim = ret_sim(**HIDDEN)
+sim.run("PCOMBAT(true)"); go(sim, 0.5)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1, quiet = true })"); go(sim, 0.5)
+check('M13: a buff that came without any event is found by the clock', trk(sim, 'veng')['how'] == 'guess' and vg(sim)[0]['stack'] == '1', (trk(sim, 'veng'), vg(sim)[0]['stack']))
+sim.run("PL_UPDATE(PL_FIND('Vengeance'), { stacks = 2, restart = true }, true)"); go(sim, 0.5)
+check('M13: ... and so are its stacks and its refreshes', vg(sim)[0]['stack'] == '2' and near(vg(sim)[0]['ring']['left'], 29.5, 0.7), vg(sim)[0])
+sim.run("PL_REMOVE(PL_FIND('Vengeance'), true)"); go(sim, 0.5)
+check('M13: ... and its end', trk(sim, 'veng')['key'] is None and not view(sim)['guess']['shown'], trk(sim, 'veng'))
+
+
+# M14. "hide gauges that have nothing to show" with a guessed buff
+sim = ret_sim(**HIDDEN)
+opt_set(sim, 'Hide gauges that have nothing to show', True)
+sim.run("PCOMBAT(true)"); go(sim, 0.5)
+v = view(sim)
+check('M14: nothing to show: the Vengeance gauge is hidden', not v['spec']['shown'] and not v['guess']['shown'], (v['spec']['shown'], v['guess']['shown']))
+sim.run("PL_AURA(99997, { dur = 15 })"); go(sim, 0.3)
+v = view(sim)
+check('M14: a wrong guess (15 s): nothing to see, the gauge underneath stays hidden too', trk(sim, 'veng')['how'] == 'guess' and not v['spec']['shown'] and v['guess']['alpha'] == 0, (trk(sim, 'veng'), v['spec']['shown'], v['guess']['alpha']))
+sim.run("PL_REMOVE(PL_FIND('Holy Strength'))"); go(sim, 0.3)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.3)
+v = view(sim)
+check('M14: the right buff shows through the game\'s check: the overlay is there with its stack and ring', v['guess']['shown'] and v['guess']['alpha'] == 1 and v['guess']['stack'] == '1' and v['guess']['ring']['mode'] == 'obj', v['guess'])
+sim.run("PL_REMOVE(PL_FIND('Vengeance'))"); go(sim, 0.3)
+v = view(sim)
+check('M14: and it is hidden again when the buff is gone', not v['spec']['shown'] and not v['guess']['shown'], (v['spec']['shown'], v['guess']['shown']))
+
+# M15. Protection and Retribution swap: the guess is given up, nothing shows on the wrong gauge
+sim = ret_sim(**HIDDEN)
+sim.run("PCOMBAT(true)"); go(sim, 0.5)
+sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.3)
+check('M15: (Retribution) the proc is followed', trk(sim, 'veng')['how'] == 'guess' and view(sim)['guess']['shown'])
+sim.run("PCOMBAT(false)"); go(sim, 0.3)
+slash(sim, 'spec prot'); go(sim, 0.3)
+v = view(sim)
+check('M15: after a switch to Protection the guess gauge is gone (Holy Shield is the gauge now)', not v['guess']['shown'], v['guess'])
 
 print('\n%d passed, %d failed' % (passed, failed))
 sys.exit(1 if failed else 0)

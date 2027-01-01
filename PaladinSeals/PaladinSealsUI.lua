@@ -36,10 +36,13 @@ local S = { unlocked = false, test = nil, hammer = nil, remSig = "", layoutPendi
 P.S = S
 
 ---------------------------------------------------------------- what is followed
+-- (live: how often the buff that is up is asked for again by its instance id; proc: Vengeance is not cast, so in a fight the game's hidden
+-- buffs are searched for it)
 local TRACKS = {
-  seal = P.NewTrack({ cands = P.SEALS, pattern = "^Seal of ", duration = 30 }),
-  shield = P.NewTrack({ cands = P.SHIELD, stacks = true, duration = 10 }),
-  veng = P.NewTrack({ cands = P.VENGEANCE, stacks = true, duration = 30 }),
+  seal = P.NewTrack({ cands = P.SEALS, pattern = "^Seal of ", duration = 30, live = 0.25 }),
+  shield = P.NewTrack({ cands = P.SHIELD, stacks = true, duration = 10, live = 0.1 }),
+  veng = P.NewTrack({ cands = P.VENGEANCE, stacks = true, duration = 30, live = 0.1, proc = true,
+                      known = function() return P.Spec() == "ret" and P.VengeanceKnown() end }),
 }
 P.tracks = TRACKS
 
@@ -243,11 +246,17 @@ P.hud = hud
 local gSeal = NewGauge(hud, SEAL_SIZE)
 gSeal.f:SetPoint("CENTER", hud, "CENTER", 0, 0)
 local gSpec = NewGauge(hud, SPEC_SIZE)
+-- a buff that was only guessed (see PaladinSeals.lua, T.Gate) is drawn here, over the dim gauge, and the game decides whether it shows
+local guessHolder = CreateFrame("Frame", nil, hud)
+guessHolder:SetSize(1, 1); guessHolder:SetPoint("CENTER", hud, "CENTER", 0, 0)
+guessHolder:SetFrameLevel(hud:GetFrameLevel() + 8)
+local gGuess = NewGauge(guessHolder, SPEC_SIZE)
+gGuess.f:Hide()
 local gHammer = NewGauge(hud, HAMMER_SIZE)
 gHammer.f:SetPoint("BOTTOM", hud, "TOP", 0, 6)
 gHammer.icon:SetTexture(P.HammerIcon()); gHammer.iconTex = P.HammerIcon()
 gHammer.full:SetVertexColor(1, 0.62, 0.12, 0.95)
-P.gauges = { seal = gSeal, spec = gSpec, hammer = gHammer }
+P.gauges = { seal = gSeal, spec = gSpec, hammer = gHammer, guess = gGuess }
 
 -- the handles that show while the frames are unlocked
 local function MakeHandle(parent, text)
@@ -313,8 +322,10 @@ local function LayoutHud()
   local pos = PaladinSealsDB and PaladinSealsDB.pos
   hud:ClearAllPoints()
   hud:SetPoint("CENTER", UIParent, "CENTER", ((pos and pos.x) or 0) / sc, ((pos and pos.y) or -130) / sc)
-  gSpec.f:ClearAllPoints()
-  if Opt("side") == "left" then gSpec.f:SetPoint("RIGHT", hud, "LEFT", -6, -4) else gSpec.f:SetPoint("LEFT", hud, "RIGHT", 6, -4) end
+  for _, g in ipairs({ gSpec, gGuess }) do
+    g.f:ClearAllPoints()
+    if Opt("side") == "left" then g.f:SetPoint("RIGHT", hud, "LEFT", -6, -4) else g.f:SetPoint("LEFT", hud, "RIGHT", 6, -4) end
+  end
 end
 
 local function LayoutRem()
@@ -424,11 +435,21 @@ local function Render(now)
     else T, known, wanted, cands = TRACKS.veng, P.VengeanceKnown(), Opt("vengeance"), P.VENGEANCE end
     local v = fakeSpec or (T.s.key and T.s or nil)
     local c = cands[1]
+    local guessed = (not fakeSpec) and v ~= nil and v.how == "guess"
     if wanted and (known or fakeSpec) and (v or not Opt("hideIdle") or fakeSpec) then
-      gSpec.f:Show()
-      gSpec:Paint(v, now, { idleIcon = c.icon or c.fallback, color = c.color, low = low })
+      local o = { idleIcon = c.icon or c.fallback, color = c.color, low = low }
+      if guessed and Opt("hideIdle") then gSpec.f:Hide() else gSpec.f:Show() end
+      if guessed then gSpec:Paint(nil, now, o) else gSpec:Paint(v, now, o) end     -- (a guess is drawn by the gauge over this one)
+      if guessed then
+        -- the buff is a guess: the game checks whether its whole time is what the buff has, and that answer (hidden) is the alpha
+        gGuess.f:Show()
+        gGuess:Paint(v, now, o)
+        if not P.SetAlphaFrom(gGuess.f, T.Gate()) then gGuess.f:SetAlpha(0) end
+      else
+        gGuess.f:Hide()
+      end
     else
-      gSpec.f:Hide()
+      gSpec.f:Hide(); gGuess.f:Hide()
     end
   end
 
@@ -600,7 +621,7 @@ local ticker
 local function OnTick()
   local now = GetTime()
   for _, T in pairs(TRACKS) do T.Tick(now) end
-  if now - S.lastPoll >= 3 then S.lastPoll = now; SyncAll() end
+  if now - S.lastPoll >= (InCombat() and 1 or 3) then S.lastPoll = now; SyncAll() end
   if S.hammerAt == nil or now - S.hammerAt >= 0.2 then S.hammerAt = now; HammerUpdate() end
   Render(now)
 end
@@ -613,7 +634,13 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
     return                                                     -- (not logged in yet)
   elseif event == "UNIT_AURA" then
     if a1 ~= "player" then return end
-    for _, T in pairs(TRACKS) do T.Feed(a2) end
+    local changed = false
+    for _, T in pairs(TRACKS) do
+      local before = T.rev
+      T.Feed(a2)
+      if T.rev ~= before then changed = true end
+    end
+    if changed then Render() end                               -- (a buff that changed is drawn at once, the rest waits for the next look)
     Dirty()
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
     if a1 ~= "player" then return end
@@ -628,6 +655,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
     for _, T in pairs(TRACKS) do T.Died() end
     Render()
   elseif event == "PLAYER_REGEN_DISABLED" then
+    local now = GetTime()
+    for _, T in pairs(TRACKS) do T.Mark(now) end               -- (what is on now is not a new buff of the fight)
     Render()
   elseif event == "PLAYER_REGEN_ENABLED" then
     SyncAll()
@@ -708,7 +737,7 @@ local function RegisterWithSuite()
     icon = "Interface\\Icons\\Ability_ThunderBolt", version = Version(),
     notes = "A ring that runs down with the time left on your Seal, a gauge for Holy Shield (Protection) or Vengeance (Retribution) with its charges or stacks, an icon when Hammer of Wrath can be cast, a swing timer for your auto-attack, and reminders (outside combat) for a missing blessing, aura or Righteous Fury. Pick Retribution or Protection, or let it choose by what you have learned. In a fight the game hides the numbers of your buffs from addons; the gauges are then drawn by the game itself.",
     commands = { "/pseal  - status and help", "/pseal on | off", "/pseal spec auto | ret | prot", "/pseal swing on | off  - the swing timer", "/pseal test  - show a preview",
-                 "/pseal unlock | lock  - move the frames", "/pseal reset  - put the frames back", "/pseal debug  - what the game tells the addon" },
+                 "/pseal unlock | lock  - move the frames", "/pseal reset  - put the frames back", "/pseal debug  - what the game tells the addon", "/pseal log  - what the addon saw about Vengeance in a fight" },
     options = {
       { type = "header", label = "Specialization" },
       { type = "choice", label = "Show the tools for", values = SPEC_LIST, get = SpecGet, set = SpecSet,
@@ -748,7 +777,7 @@ local function RegisterWithSuite()
       { type = "toggle", label = "Unlock to move (drag the frames, then lock again)", get = function() return S.unlocked end, set = SetUnlocked },
       { type = "button", label = "Preview", func = StartTest, tip = "Shows the gauges and the swing bar with made-up values for a few seconds." },
       { type = "button", label = "Reset position", func = ResetPositions },
-      { type = "text", label = "In a fight the game hides the numbers of your buffs from addons. The ring and the seconds are then drawn by the game itself, the stacks only if the game shows them, and if a buff cannot be followed at all the gauge uses the time of your cast. The reminders are real buttons, so the game hides them while you fight and they update when it ends." },
+      { type = "text", label = "In a fight the game hides the numbers of your buffs from addons. The ring and the seconds are then drawn by the game itself, the stacks only if the game shows them, and if a buff cannot be followed at all the gauge uses the time of your cast. Vengeance is not cast, so in a fight the addon looks for it among the new buffs you get; if you also put Vengeance into the game's Cooldown Manager (Tracked Buffs) it is followed exactly. The reminders are real buttons, so the game hides them while you fight and they update when it ends." },
     },
   })
 end
@@ -756,6 +785,7 @@ end
 ---------------------------------------------------------------- start
 Init = function()
   P.InitDB()
+  P.Log("session start")
   S.unlocked = false
   RegisterAll()
   LayoutHud(); LayoutRem()
@@ -781,17 +811,26 @@ local function Report()
   Say(("in combat %s, auras hidden %s, gate %s"):format(Yn(InCombat()), Yn(rst), P.engine.gateBroken and "BROKEN (the game ignored a hidden alpha)" or "ok"))
   local api = {}
   for _, k in ipairs({ "GetAuraDataByIndex", "GetUnitAuras", "GetAuraDataBySpellName", "GetPlayerAuraBySpellID", "GetAuraDuration", "GetAuraApplicationDisplayCount",
-                       "IsAuraFilteredOutByInstanceID" }) do
+                       "IsAuraFilteredOutByInstanceID", "GetAuraDataByAuraInstanceID", "GetUnitAuraInstanceIDs" }) do
     api[#api + 1] = k .. "=" .. ((C_UnitAuras and C_UnitAuras[k]) and "y" or "n")
   end
   Say("aura api: " .. table.concat(api, " "))
   Say(("curves %s, UnitHealthPercent %s"):format(P.EngineOK() and "y" or "n", UnitHealthPercent and "y" or "n"))
   Say(("known: seal %s, Holy Shield %s, Vengeance %s, Hammer of Wrath %s"):format(Yn(P.SealKnown()), Yn(P.ShieldKnown()), Yn(P.VengeanceKnown()), Yn(P.HammerKnown())))
+  Say(("what the game hides about a buff's aura: Vengeance %s, Seal of Righteousness %s, Holy Shield %s"):format(
+    P.Secrecy(P.VENGEANCE[1].ids[1]), P.Secrecy(P.SEALS[1].ids[1]), P.Secrecy(P.SHIELD[1].ids[1])))
   for _, k in ipairs({ "seal", "shield", "veng" }) do
     local i = TRACKS[k].Info()
-    Say(("%s: %s, timing %s%s, none %s, instance %s, stack %s%s"):format(k, i.key or "nothing", i.src or "-",
+    Say(("%s: %s, timing %s%s, none %s, instance %s (%s, looked at %s s ago), stack %s%s"):format(k, i.key or "nothing", i.src or "-",
       i.left and (" (%.1fs of %s)"):format(i.left, Fmt(i.duration)) or (i.hasObj and " (the game's timer)" or (i.permanent and " (permanent)" or "")),
-      tostring(i.none), Fmt(i.instance), Fmt(i.stack), i.hiddenStack and " (game text)" or ""))
+      tostring(i.none), Fmt(i.instance), i.how or "-", Fmt(i.age), Fmt(i.stack), i.hiddenStack and " (game text)" or ""))
+  end
+  do
+    local i = TRACKS.veng.Info()
+    local iid, found = P.CDMInstance(P.VENGEANCE[1].ids)
+    Say(("Vengeance in a fight: new buffs of ours that are hidden %s (%s updates); the game's Cooldown Manager icon for it is %s%s"):format(
+      Fmt(i.fresh), Fmt(i.updates), found and "there" or "not there (add Vengeance to Tracked Buffs and it is followed exactly)",
+      found and (iid and ", its instance can be read" or ", its instance is hidden") or ""))
   end
   Say(("hammer: %s"):format(S.hammer or "off"))
   if P.Swing then P.Swing.Report() end
@@ -828,8 +867,18 @@ SlashCmdList["PALADINSEALS"] = function(msg)
     ResetPositions(); Say("frames put back.")
   elseif cmd == "debug" then
     Report()
+  elseif cmd == "log" then
+    local log = P.db and P.db.log
+    if a == "clear" then
+      P.db.log = {}; Say("log cleared.")
+    elseif type(log) ~= "table" or #log == 0 then
+      Say("nothing in the log yet (it records what the game lets the addon read about Vengeance in a fight).")
+    else
+      Say(("the last %d lines of the log (seconds since login, fight or calm, what happened):"):format(math.min(#log, 25)))
+      for i = math.max(1, #log - 24), #log do Say(log[i]) end
+    end
   elseif cmd == "help" or cmd == "?" then
-    Say("/pseal on | off, /pseal spec auto | ret | prot, /pseal swing on | off | test, /pseal test, /pseal unlock | lock, /pseal reset, /pseal debug")
+    Say("/pseal on | off, /pseal spec auto | ret | prot, /pseal swing on | off | test, /pseal test, /pseal unlock | lock, /pseal reset, /pseal debug, /pseal log")
   else
     Status()
   end

@@ -13,9 +13,10 @@
 --   "native"  the buff is ours but its numbers are hidden: the game's own duration object (C_UnitAuras.GetAuraDuration) draws the clock
 --             and the seconds directly, and the addon never sees a number,
 --   "cast"    nothing can be read at all: the time of the cast plus the duration last read from a real aura of that buff (or 30 s).
--- A buff that is bound by its aura instance id also tells us when it ends (UNIT_AURA says which instance was removed). In combat the
--- id is found by asking for the buff by spell id or name (the game may still answer for the player's own buffs) or, failing that, by
--- the one hidden buff of ours that appeared at the moment of the cast.
+-- A buff that is bound by its aura instance id also tells us when it ends (UNIT_AURA says which instance was removed), and the instance
+-- is asked for again many times a second (its stacks and its time change with every refresh). The id is found by asking for the buff by
+-- spell id or name (the game may still answer for the player's own buffs), by the one hidden buff of ours that appeared at the moment of
+-- the cast, or, for a buff that is not cast (Vengeance), by the game's Cooldown Manager icon or by what the new buffs of a fight look like.
 
 local _, class = UnitClass("player")
 if class ~= "PALADIN" then return end                         -- paladins only: not listed in Addon Suite 3000 for other classes
@@ -56,7 +57,7 @@ local function Restricted()
 end
 P.Restricted = Restricted
 
--- the settings (PaladinSealsDB holds nothing but these: no names, no accounts)
+-- the settings (PaladinSealsDB holds nothing but these and a short written record of what the game let the addon read: no names, no accounts)
 local DEFAULTS = {
   enabled = true, spec = "auto", scale = 1, side = "right", combatOnly = false, hideIdle = false,
   seal = true, noSeal = true, shield = true, vengeance = true, hammer = true, lowWarn = 5,
@@ -75,6 +76,11 @@ function P.InitDB()
   if type(db.buffDur) ~= "table" then db.buffDur = {} end
   for k, v in pairs(db.buffDur) do                              -- only numbers that make sense are kept
     if type(v) ~= "number" or v <= 0 or v > 7200 then db.buffDur[k] = nil end
+  end
+  if type(db.log) ~= "table" then db.log = nil
+  else                                                          -- (the written record: lines of text, the last 60)
+    for i = #db.log, 1, -1 do if type(db.log[i]) ~= "string" then table.remove(db.log, i) end end
+    while #db.log > 60 do table.remove(db.log, 1) end
   end
   P.db = db
   return db
@@ -253,6 +259,37 @@ local function IsOwnBuff(iid)
   return ok and Readable(out) and out == false
 end
 
+-- what the game answers for ONE aura instance (the id is a plain number even while everything else about the buff is hidden):
+-- a table (the aura: its fields are plain, or hidden values), false (there is no such aura any more), nil (the game could not be asked)
+local function AuraOf(iid)
+  local f = C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID
+  if not (f and iid) then return nil end
+  local ok, a = pcall(f, "player", iid)
+  if not ok or IsSecret(a) then return nil end
+  if a == nil then return false end
+  return Tbl(a)
+end
+
+-- the instance ids of the player's own buffs: plain numbers, in a fight too (the names, times and stacks are what the game hides), or nil
+local function OwnIDs()
+  local f = C_UnitAuras and C_UnitAuras.GetUnitAuraInstanceIDs
+  if not f then return nil end
+  local ok, list = pcall(f, "player", "HELPFUL|PLAYER")
+  if ok and Tbl(list) then return list end
+end
+
+-- does the game hide the fields of this aura instance? true / false, or nil when that can not be told
+local function InstanceHidden(iid)
+  local f = C_Secrets and C_Secrets.ShouldUnitAuraInstanceBeSecret
+  if f then
+    local ok, r = pcall(f, "player", iid)
+    if ok and Readable(r) and type(r) == "boolean" then return r end
+  end
+  local a = AuraOf(iid)
+  if a then return Str(a.name) == nil end
+  return nil
+end
+
 ---------------------------------------------------------------- the game's own maths (curves) for values that stay hidden
 -- A curve is handed to the game, which evaluates it at a hidden value (a health share, the seconds left) and answers with a hidden
 -- number. That number is only ever put into a widget (an alpha): never compared, never added.
@@ -327,31 +364,138 @@ function P.TimeBelow(obj, seconds)
   if ok and (IsSecret(v) or type(v) == "number") then return v end
 end
 
+-- the game's answer for "is the whole time of this aura about `seconds`": 1 or 0 (hidden), or nil when the game can not do that
+function P.TotalNear(obj, seconds)
+  if not (obj and P.EngineOK()) then return nil end
+  local curve = P.MakeCurve("n" .. seconds, { 0, 0, seconds - 1, 1, seconds + 1, 0 })
+  if not curve then return nil end
+  local ok, v = pcall(function() return obj:EvaluateTotalDuration(curve) end)
+  if ok and (IsSecret(v) or type(v) == "number") then return v end
+end
+
+---------------------------------------------------------------- what the addon saw (for a problem report)
+-- A short written record (words and numbers only, no names) in the saved variables: what the game let the addon read about a buff that
+-- comes without a cast, and how it was found. /pseal log shows it.
+local LOG_MAX = 60
+local logStart = GetTime()
+function P.Log(text)
+  local db = P.db
+  if not db then return end
+  if type(db.log) ~= "table" then db.log = {} end
+  local log = db.log
+  log[#log + 1] = ("%d %s %s"):format(math.floor(GetTime() - logStart), InCombat() and "fight" or "calm", text)
+  while #log > LOG_MAX do table.remove(log, 1) end
+end
+
+-- what the game says about a spell's aura: "NeverSecret", "AlwaysSecret", "ContextuallySecret" (or "?")
+function P.Secrecy(id)
+  local f = C_Secrets and C_Secrets.GetSpellAuraSecrecy
+  if not f then return "?" end
+  local ok, r = pcall(f, id)
+  if not (ok and Readable(r)) then return "?" end
+  local levels = Enum and Enum.SecrecyLevel
+  if type(levels) == "table" then
+    for name, value in pairs(levels) do if value == r then return name end end
+  end
+  return tostring(r)
+end
+
+---------------------------------------------------------------- the game's Cooldown Manager
+-- A buff the player put into Tracked Buffs has an icon there, and the icon knows which aura instance it follows (also in a fight). The icon
+-- is only looked at, never changed. Returns the instance id (nil when it can not be read) and whether the icon is there.
+local cdm = { at = -100, ids = {}, key = "" }
+function P.CDMInstance(spellIds)
+  local api = C_CooldownViewer
+  if not (api and api.GetCooldownViewerCategorySet and api.GetCooldownViewerCooldownInfo) then return nil, false end
+  local now = GetTime()
+  local key = table.concat(spellIds, ",")
+  if cdm.key ~= key or now - cdm.at > 10 then
+    cdm.key, cdm.at, cdm.ids = key, now, {}
+    local want = {}
+    for _, id in ipairs(spellIds) do want[id] = true end
+    local cats = Enum and Enum.CooldownViewerCategory
+    for _, cat in pairs(type(cats) == "table" and cats or {}) do
+      local ok, list = pcall(api.GetCooldownViewerCategorySet, cat, true)
+      if ok and Tbl(list) then
+        for _, cid in ipairs(list) do
+          local ok2, info = pcall(api.GetCooldownViewerCooldownInfo, cid)
+          info = ok2 and Tbl(info) or nil
+          if info then
+            local hit = want[Num(info.spellID) or 0] or want[Num(info.overrideSpellID) or 0]
+            local linked = Tbl(info.linkedSpellIDs)
+            if not hit and linked then
+              for _, l in ipairs(linked) do if want[Num(l) or 0] then hit = true; break end end
+            end
+            if hit and Num(cid) then cdm.ids[Num(cid)] = true end
+          end
+        end
+      end
+    end
+  end
+  if next(cdm.ids) == nil then return nil, false end
+  for _, name in ipairs({ "BuffIconCooldownViewer", "BuffBarCooldownViewer" }) do
+    local v = _G[name]
+    local ok, kids = pcall(function() return { v:GetChildren() } end)
+    if ok then
+      for _, it in ipairs(kids) do
+        local cid = Tbl(it) and Num(it.cooldownID)
+        if cid and cdm.ids[cid] then
+          local iid = Num(it.auraInstanceID)
+          if not iid and type(it.GetAuraSpellInstanceID) == "function" then iid = Num(Call(it.GetAuraSpellInstanceID, it)) end
+          return iid, true
+        end
+      end
+    end
+  end
+  return nil, false
+end
+
 ---------------------------------------------------------------- following one kind of buff
 -- def.cands: the buffs it can be ({ key, en, ids, color, fallback }); def.pattern: any buff whose name matches counts too (a Seal that
--- the list above does not know); def.duration: the time to assume for a cast that can not be read; def.stacks: show its stacks.
+-- the list above does not know); def.duration: the time to assume for a cast that can not be read; def.stacks: show its stacks;
+-- def.live: how often (seconds) the buff that is followed is asked for by its instance id; def.proc: the buff comes from a proc, not from a
+-- cast (Vengeance), so that nothing but what it looks like can tell it from the other buffs; def.known: says whether the player has it.
 -- The state table T.s is changed in place (the HUD keeps it); T.rev goes up on every change. T.none is true when the game has told
 -- us that none of its buffs is up (not just that we do not know).
+local tracks = {}                  -- every track: they share what they know about the buffs of ours
+local claims = {}                  -- instance id -> the track that follows it
+local castAt = -10                 -- when a tracked spell was cast last (by any track)
+
 function P.NewTrack(def)
-  local T = { def = def, cands = def.cands, byName = {}, byID = {}, s = {}, rev = 0 }
+  local T = { def = def, cands = def.cands, byName = {}, byID = {}, s = {}, rev = 0, seen = {} }
   local s = T.s
   local lastCast                 -- { cand, at }: the last cast of one of its buffs
   local pending = {}             -- unreadable buffs of ours that just appeared: { id, at }
   local sig, askAllAt = nil, -10
+  local liveAt, gone, objAt, discoverAt, cdmAt, knownAt, knownV, wasFight = -10, 0, -10, -10, -10, -10, false, false
+  local logged = {}
+  local liveEvery = def.live or 0.2
+  tracks[#tracks + 1] = T
 
   local function Sig()
     local st = s.stackText
     return table.concat({ tostring(s.key), tostring(s.src), tostring(s.expires), tostring(s.duration), tostring(s.instance), tostring(s.stack),
-      st == nil and "-" or (IsSecret(st) and "h" or tostring(st)), tostring(s.permanent), tostring(s.obj), tostring(s.icon), tostring(T.none) }, "|")
+      st == nil and "-" or (IsSecret(st) and "h" or tostring(st)), tostring(s.permanent), tostring(s.obj), tostring(s.icon), tostring(T.none),
+      tostring(s.how) }, "|")
   end
   local function Touch()
     local now = Sig()
     if now ~= sig then sig = now; T.rev = T.rev + 1 end
   end
-  local function Wipe() for k in pairs(s) do s[k] = nil end end
+  local function Release()
+    local iid = s.instance
+    if iid and claims[iid] == T then claims[iid] = nil end
+  end
+  local function Wipe() Release(); for k in pairs(s) do s[k] = nil end end
+  local function Log(kind, text)                                -- (only what a proc buff does: that is what can not be read in a fight)
+    if not def.proc or logged[kind] == text then return end
+    logged[kind] = text
+    P.Log(text)
+  end
 
   -- names and icons as this client has them
   function T.Register()
+    knownAt = -10                                         -- (spells or talents changed: whether this buff is for this player is asked again)
     for _, c in ipairs(T.cands) do
       local seed
       c.name = nil
@@ -408,7 +552,13 @@ function P.NewTrack(def)
     Touch()
   end
 
-  function T.Reset() Wipe(); T.none = nil; lastCast = nil; for i = #pending, 1, -1 do pending[i] = nil end; Touch() end
+  function T.Reset()
+    knownAt = -10
+    Wipe(); T.none = nil; lastCast = nil
+    for i = #pending, 1, -1 do pending[i] = nil end
+    for k in pairs(T.seen) do T.seen[k] = nil end
+    Touch()
+  end
   function T.Died() Clear(true); lastCast = nil end
 
   local function NoTiming()
@@ -419,10 +569,12 @@ function P.NewTrack(def)
     if P.db and d and d > 0 and d <= 7200 then P.db.buffDur[c.key] = d end
   end
 
-  -- take an aura as the buff that is up
-  local function Adopt(c, a, bound)
+  -- take an aura as the buff that is up. a: its data (the fields may be hidden, or missing); bound: we know that it is the buff (an instance
+  -- that is followed, or found by its cast); how: where we learned which instance it is ("read", "cast", "guess", "cdm"); iid: the instance id
+  -- when `a` does not carry one that can be read
+  local function Adopt(c, a, bound, how, iidGiven)
     local now = GetTime()
-    local iid = Num(a.auraInstanceID)
+    local iid = Num(a.auraInstanceID) or iidGiven
     local e, d = Num(a.expirationTime), Num(a.duration)
     local expires, duration, permanent, obj
     if e and d then
@@ -430,10 +582,15 @@ function P.NewTrack(def)
       elseif d == 0 and e == 0 then permanent = true end
     end
     if not (expires or permanent) and iid then
-      obj = DurationObject(iid)
-      if obj then
-        local oe, od = ObjectTiming(obj)
-        if oe then expires, duration, obj = oe, od, nil end
+      if s.obj and s.src == "native" and s.instance == iid and not T.objStale and now - objAt < 0.5 then
+        obj = s.obj                                   -- (the timer of a moment ago: a new one is asked for after an update event)
+      else
+        obj = DurationObject(iid)
+        if obj then
+          objAt, T.objStale = now, false
+          local oe, od = ObjectTiming(obj)
+          if oe then expires, duration, obj = oe, od, nil end
+        end
       end
     end
     -- just after a cast the game can still hand out the buff from before: another Seal that is about to go, or this one with the
@@ -448,12 +605,16 @@ function P.NewTrack(def)
     s.key, s.cand = c.key, c
     local icon = a.icon
     s.icon = (Readable(icon) and icon) or s.icon or c.icon
+    if iid and iid ~= s.instance then Release() end
     s.instance = iid or (not switched and s.instance) or nil
-    -- stacks: the number, else the game's own text for it
+    if s.instance then claims[s.instance] = T end
+    s.how = how or (not switched and s.how) or "read"
+    -- stacks: the number, else the game's own text for it (both are asked again every time: a stack can change without the time changing)
     s.stack, s.stackText = nil, nil
     if def.stacks then
       s.stack = Num(a.applications)
-      if not s.stack and iid then s.stackText = StackText(iid) end
+      if s.stack and s.stack < 1 then s.stack = 1 end          -- (a buff that is up has at least one)
+      if not s.stack and s.instance then s.stackText = StackText(s.instance) end
     end
     if expires then
       s.src, s.expires, s.duration, s.obj, s.permanent, s.castKnown = "aura", expires, duration, nil, nil, nil
@@ -467,6 +628,9 @@ function P.NewTrack(def)
     end
     s.at = now
     if c.key == "vengeance" then P.vengeanceSeen = true end
+    if def.proc then                              -- what the game lets be read about this buff (n: name, t: time, s: stacks) and how it was found
+      Log("adopt", ("%s %s id %s reads %s%s%s"):format(c.key, s.how, tostring(s.instance), Str(a.name) and "n" or "-", (e and d) and "t" or "-", Num(a.applications) and "s" or "-"))
+    end
     Touch()
     return true
   end
@@ -539,21 +703,122 @@ function P.NewTrack(def)
       if d >= -0.3 and d <= 0.8 then hit, count = p, count + 1 end
     end
     if count ~= 1 then return end
-    if Adopt(lastCast.cand, { auraInstanceID = hit.id }, true) then
+    if Adopt(lastCast.cand, { auraInstanceID = hit.id }, true, "cast", hit.id) then
       for i = #pending, 1, -1 do pending[i] = nil end
     end
+  end
+
+  ------------------------------------------------ the buff of a proc (no cast tells which one it is)
+  -- The new buffs of ours that the game hides are written down as they appear (T.seen: id -> { at, upd (updates seen), old (on before the
+  -- fight), explained (a cast of a tracked spell came with it) }). The one that fits is the buff: new in this fight, not claimed by
+  -- another track, not explained by a cast, the one with the most updates (a proc that keeps coming). Whatever is decided here is shown
+  -- through a gate the game itself evaluates (see T.Gate), so that a wrong guess stays invisible.
+  local function InFight() return InCombat() or Restricted() end
+
+  local function Bind(iid, how)
+    local c = T.cands[1]
+    if not (c and iid) then return false end
+    T.objStale = true
+    return Adopt(c, { auraInstanceID = iid }, true, how, iid)
+  end
+
+  local function Notice(id, now, old)
+    local e = T.seen[id]
+    if e then return e end
+    e = { at = now, upd = 0, old = old and true or false }
+    if not e.old and now - castAt >= -0.05 and now - castAt <= 1.0 then e.explained = true end   -- a seal was cast just now
+    T.seen[id] = e
+    return e
+  end
+
+  local function Known(now)
+    if not def.known then return true end
+    if now - knownAt > 0.5 then knownAt, knownV = now, def.known() and true or false end
+    return knownV
+  end
+
+  -- a fight begins (or the game hands out new ids): what is on now is not new
+  function T.Mark(now)
+    for k in pairs(T.seen) do T.seen[k] = nil end
+    wasFight = InFight()
+    if not def.proc or not Known(now) then return end
+    local ids = OwnIDs()
+    if not ids then return end
+    for i = 1, #ids do
+      local id = Num(ids[i])
+      if id then T.seen[id] = { at = now, upd = 0, old = true } end
+    end
+  end
+
+  -- a tracked spell was cast: a new buff that came with it is that spell's, not a proc
+  function T.NoteCast(now)
+    if not def.proc then return end
+    for _, e in pairs(T.seen) do
+      if not e.old and now - e.at <= 0.3 then e.explained = true end
+    end
+    if s.how == "guess" and s.instance then
+      local e = T.seen[s.instance]
+      if e and now - e.at <= 0.3 then Log("end", ("%s let go of id %s (a cast explains it)"):format(s.key or "?", tostring(s.instance))); Clear(false) end
+    end
+  end
+
+  function T.Discover(now)
+    if not def.proc or not Known(now) then return end         -- (nothing to look for when the gauge is not for this specialization)
+    local fight = InFight()
+    if fight and not wasFight then T.Mark(now) elseif not fight then wasFight = false end     -- (a fight that began without the event being seen)
+    local ids = OwnIDs()
+    if not ids then return end
+    local present = {}
+    for i = 1, #ids do
+      local id = Num(ids[i])
+      if id then present[id] = true end
+    end
+    for id in pairs(T.seen) do if not present[id] then T.seen[id] = nil end end
+    local best, bestE
+    for id in pairs(present) do
+      local e = Notice(id, now, not fight)
+      if fight and not e.old and not claims[id] and (not e.explained or e.upd >= 1) and InstanceHidden(id) ~= false then
+        if not bestE or e.upd > bestE.upd or (e.upd == bestE.upd and e.at > bestE.at) then best, bestE = id, e end
+      end
+    end
+    if not fight then return end
+    -- the game's own Cooldown Manager, when the player tracks the buff there: it knows the instance exactly
+    if s.how ~= "cdm" and now - cdmAt >= 0.5 then
+      cdmAt = now
+      local iid, found = P.CDMInstance(T.cands[1].ids)
+      Log("cdm", ("%s cooldown manager icon %s instance %s"):format(T.cands[1].key, found and "found" or "missing", iid and "known" or "hidden"))
+      if iid and present[iid] then Bind(iid, "cdm"); return end
+    end
+    if not best then return end
+    if s.instance then
+      if s.how ~= "guess" or best == s.instance then return end
+      local cur = T.seen[s.instance]
+      if not (cur and bestE.upd > cur.upd) then return end
+    end
+    Bind(best, "guess")
   end
 
   -- the news of a UNIT_AURA event (cheap: it is only about the instance ids; T.Sync reads the buffs)
   function T.Feed(info)
     if not Tbl(info) then return end
     local now = GetTime()
+    if Bool(info.isFullUpdate) == true then                   -- (everything may be new, the instance ids too)
+      T.objStale = true
+      T.Mark(now)
+      gone = 1
+      T.Sync()
+      T.Live(now)
+    end
     local removed = Tbl(info.removedAuraInstanceIDs)
-    if removed and s.instance then
+    if removed then
       for _, id in ipairs(removed) do
-        if Num(id) == s.instance then                          -- (the old aura of a refresh is not ours any more: a cast lets go of it)
-          Clear(true)
-          break
+        id = Num(id)
+        if id then
+          T.seen[id] = nil
+          if id == s.instance then                              -- (the old aura of a refresh is not ours any more: a cast lets go of it)
+            Log("end", ("%s id %d went"):format(s.key or "?", id))
+            Clear(true)
+          end
         end
       end
     end
@@ -563,36 +828,67 @@ function P.NewTrack(def)
         if Tbl(a) then
           local c = T.CandOf(a)
           if c then
-            Adopt(c, a)
+            Adopt(c, a, nil, "read")
           else
             local iid = Num(a.auraInstanceID)
-            if iid and not Str(a.name) and IsOwnBuff(iid) then pending[#pending + 1] = { id = iid, at = now } end
+            if iid and not Str(a.name) and IsOwnBuff(iid) then
+              pending[#pending + 1] = { id = iid, at = now }
+              if def.proc and InFight() then Notice(iid, now, false) end
+            end
           end
         end
       end
     end
     local updated = Tbl(info.updatedAuraInstanceIDs)
-    if s.instance and updated then
+    if updated then
       for _, id in ipairs(updated) do
-        if Num(id) == s.instance then
-          local obj = DurationObject(s.instance)
-          local oe, od
-          if obj then oe, od = ObjectTiming(obj) end
-          if oe then s.src, s.expires, s.duration, s.obj, s.permanent, s.castKnown = "aura", oe, od, nil, nil, nil; Remember(s.cand, od)
-          elseif obj and CanDrawObject(obj) then s.src, s.obj, s.expires, s.duration, s.permanent, s.castKnown = "native", obj, nil, nil, nil, nil end
-          if def.stacks and not s.stack then s.stackText = StackText(s.instance) end
-          Touch()
-          break
+        id = Num(id)
+        if id then
+          local e = T.seen[id]
+          if e then e.upd = e.upd + 1 end
+          if id == s.instance then T.objStale = true; T.Live(now) end      -- (a refresh or a new stack: asked for again at once)
         end
       end
     end
     Correlate()
+    if def.proc and InFight() then T.Discover(now) end
+  end
+
+  -- the buff that is followed, asked for by its instance id (no list, no names): its numbers when the game lets them be read, else its own
+  -- timer and its text for the stacks. Done many times a second while the buff is up, and at once for an update event.
+  function T.Live(now)
+    local iid = s.instance
+    if not iid then return end
+    liveAt = now
+    if claims[iid] and claims[iid] ~= T then              -- (another track has taken this buff)
+      Clear(false)
+      return
+    end
+    local a = AuraOf(iid)
+    if a == false then                                    -- the game has no such aura (twice in a row: a buff that is on its way out)
+      gone = gone + 1
+      if gone >= 2 then
+        gone = 0
+        Log("end", ("%s id %d is not there any more"):format(s.key or "?", iid))
+        Clear(true)
+      end
+      return
+    end
+    gone = 0
+    if a then
+      local c = T.CandOf(a)
+      if (Str(a.name) or Num(a.spellId)) and c ~= s.cand then   -- the id belongs to another buff now
+        Clear(false)
+        return
+      end
+    end
+    Adopt(s.cand, a or {}, true, s.how, iid)
   end
 
   -- look at the buffs again (an event, the safety net, the end of a timer, the end of combat)
   function T.Sync()
     local a, c, certain = Find(s.cand)
-    if a then Adopt(c, a); return end
+    if a then Adopt(c, a, nil, "read"); return end
     if certain then
       if lastCast and s.key == lastCast.cand.key and GetTime() - lastCast.at < 0.75 then return end    -- (the aura of this cast may not be there yet)
       Clear(true)
@@ -629,6 +925,8 @@ function P.NewTrack(def)
     local c = spellID and T.CastCand(spellID)
     if not c then return false end
     local now = GetTime()
+    castAt = now
+    for _, t in ipairs(tracks) do t.NoteCast(now) end
     lastCast = { cand = c, at = now }
     local switched = s.key ~= c.key
     if switched then Wipe() end
@@ -641,7 +939,8 @@ function P.NewTrack(def)
     if not fresh then
       local d, known = CastDuration(c, spellID)
       s.src, s.expires, s.duration, s.obj, s.permanent, s.castKnown = "cast", now + d, d, nil, nil, known
-      s.instance = nil
+      Release()
+      s.instance, s.how = nil, "cast"
     end
     s.stack, s.stackText = nil, nil
     Touch()
@@ -650,9 +949,12 @@ function P.NewTrack(def)
     return true
   end
 
-  -- the timer ran out without the game saying so: look again; nothing newer found means it is gone
+  -- the clock: the buff that is followed is asked for again (for its stacks and its time); the timer ran out without the game saying so:
+  -- look again; nothing newer found means it is gone
   function T.Tick(now)
     if lastCast and not s.instance then Correlate() end
+    if s.instance and now - liveAt >= liveEvery then T.Live(now) end
+    if def.proc and now - discoverAt >= (InFight() and 0.1 or 1) then discoverAt = now; T.Discover(now) end
     if not (s.key and s.expires and now > s.expires + 0.3) then return end
     T.Sync()
     if not (s.key and s.expires and now > s.expires + 0.3) then return end
@@ -663,14 +965,30 @@ function P.NewTrack(def)
     end
   end
 
+  -- a buff that was only guessed (a proc found among the new buffs) is drawn through this: the game's answer (hidden) for "is the whole time
+  -- of this aura what the buff has", 1 or 0, which becomes the alpha of the gauge. Nothing to check it with: 0.
+  function T.Gate()
+    if s.how ~= "guess" then return nil end
+    local want = (P.db and P.db.buffDur and P.db.buffDur[s.key]) or def.duration or 30
+    local g = s.obj and P.TotalNear(s.obj, want)
+    if g == nil then return 0 end
+    return g
+  end
+
   -- a few plain facts for the debug report
   function T.Info()
-    local o = { key = s.key, src = s.src, instance = s.instance, none = T.none, rev = T.rev }
+    local o = { key = s.key, src = s.src, instance = s.instance, none = T.none, rev = T.rev, how = s.how }
     if s.expires then o.left = s.expires - GetTime(); o.duration = s.duration end
     o.permanent = s.permanent
     o.hasObj = s.obj ~= nil
     o.stack = s.stack
     o.hiddenStack = s.stackText ~= nil
+    o.age = s.at and (GetTime() - s.at) or nil
+    if def.proc then
+      local n, u = 0, 0
+      for _, e in pairs(T.seen) do if not e.old then n = n + 1; u = u + e.upd end end
+      o.fresh, o.updates = n, u
+    end
     return o
   end
 
