@@ -6,8 +6,8 @@ A suite of World of Warcraft addons for WoW Forever (Midnight client, interface 
 Watch the 2:32 demo on YouTube:
 
 [![Addon Suite 3000 demo video 1](https://img.youtube.com/vi/xAzH7iWa8yE/maxresdefault.jpg)](https://youtu.be/xAzH7iWa8yE)
-[![Addon Suite 3000 demo video 2](https://img.youtube.com/vi/nWNYwoovxiM/maxresdefault.jpg)](https://youtu.be/watch?v=nWNYwoovxiM)
-[![Addon Suite 3000 demo video 3](https://img.youtube.com/vi/im5N5xkAqbs/maxresdefault.jpg)](https://youtu.be/watch?v=im5N5xkAqbs)
+[![Addon Suite 3000 demo video 2](https://img.youtube.com/vi/PSBmr3dqJsY/maxresdefault.jpg)](https://youtu.be/watch?v=PSBmr3dqJsY)
+[![Addon Suite 3000 demo video 3](https://img.youtube.com/vi/HGo6AXEsguk/maxresdefault.jpg)](https://youtu.be/watch?v=HGo6AXEsguk)
 
 Fourteen addons and the hub window: tools for mages, warlocks and paladins, and a few for every class.
 
