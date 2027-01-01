@@ -14,6 +14,11 @@
   L. the swing timer: swing events, where the length of a swing comes from (also in a fight), the bar, preview, drag, options, commands
   M. Vengeance (and the other buffs) followed by their instance: stacks and time after an event, without one, in a fight with hidden names, a guess
      that the game checks, the Cooldown Manager icon, full updates, calls the game lacks, how often the game is asked, the written record
+  N. the game answers the by-instance calls in other ways (nothing for a hidden buff, nothing at all, an error): a seal, Holy Shield or Vengeance that
+     is up is never dropped for it, in and out of a fight, with a refresh the game did not announce, and a buff that is gone is still dropped
+  O. one gauge failing (made to fail on purpose) does not stop the seal or the drawing; the failure is counted, written down in plain words (kind of
+     error and line of the addon's code, never the game's text) and handed to the game's error window once
+  P. an answer about another buff, a Cooldown Manager icon that points at a seal, a game that gives nothing (no aura, no timer, no text) by the id
 
     python tools/tests_paladin.py            (SEED=n  PL_STEPS=n)
 """
@@ -706,7 +711,7 @@ def walk(seed, steps):
     keys = ['righteousness', 'command', 'crusader', 'light', 'wisdom', 'justice']
     for i in range(steps):
         a = r.choice(['seal', 'seal', 'seal', 'shield', 'veng', 'remove', 'other', 'combat', 'combat', 'target', 'hp', 'run', 'run', 'run', 'knob', 'option', 'spec', 'learn', 'slash', 'unit',
-                      'swing', 'swing', 'swing', 'gear'])
+                      'swing', 'swing', 'swing', 'gear', 'mode'])
         if a == 'seal':
             code = "PL_CAST_SEAL(%r, { order = %r, refresh = %r })" % (r.choice(keys), r.choice(['cast_first', 'aura_first']), r.choice(['update', 'replace']))
         elif a == 'shield':
@@ -729,6 +734,8 @@ def walk(seed, steps):
             code = "PL_RUN(%s)" % r.choice([0.1, 0.3, 1, 2.5, 7, 15, 31])
         elif a == 'knob':
             code = "%s = %s" % (r.choice(['ASK_BY_NAME', 'ASK_BY_ID', 'LIST_WORKS', 'DURATION_WORKS', 'COUNT_WORKS', 'HIDE_FIELDS', 'HEALTH_SECRET', 'PERCENT_PLAIN', 'INDEX_WORKS', 'CDM_TRACKED', 'CDM_INSTANCE']), r.choice(['true', 'false']))
+        elif a == 'mode':
+            code = "INSTANCE_MODE = %r; IDS_MODE = %r" % (r.choice(['data', 'data', 'nothing_hidden', 'nothing', 'error_hidden', 'error', 'wrong', 'wrong_noid']), r.choice(['list', 'list', 'empty', 'error']))
         elif a == 'option':
             lab = r.choice(['Swing timer (auto-attack)', 'Seconds on the bar', 'Seal timer', 'Warn when I have no seal in a fight', 'Holy Shield and its charges (Protection)', 'Vengeance and its stacks (Retribution)',
                             'Hammer of Wrath icon when the target is low', 'Only show in combat', 'Hide gauges that have nothing to show', 'Show icons for buffs that are missing', 'Righteous Fury (Protection)'])
@@ -776,7 +783,7 @@ def walk(seed, steps):
         if sw['text'] is not None and not re.fullmatch(r'(\d+\.\d)?', sw['text']):
             return ('swing text is not a time', sw, log[-6:], i)
     # settle: out of combat, plain, time to flush, then the picture must match the buffs
-    sim.run("ASK_BY_NAME = true; ASK_BY_ID = true; LIST_WORKS = true; HIDE_FIELDS = true; INDEX_WORKS = true; DURATION_WORKS = true; COUNT_WORKS = true; HEALTH_SECRET = false; CDM_TRACKED = false; CDM_INSTANCE = true")
+    sim.run("ASK_BY_NAME = true; ASK_BY_ID = true; LIST_WORKS = true; HIDE_FIELDS = true; INDEX_WORKS = true; DURATION_WORKS = true; COUNT_WORKS = true; HEALTH_SECRET = false; CDM_TRACKED = false; CDM_INSTANCE = true; INSTANCE_MODE = 'data'; IDS_MODE = 'list'")
     sim.run("SlashCmdList.PALADINSEALS('lock'); SlashCmdList.PALADINSEALS('on')")
     sim.run("PCOMBAT(false); PL_RUN(1.0)")
     sim.run("PaladinSealsDB.enabled = true; PaladinSeals.Apply(); PL_RUN(0.5)")
@@ -1292,6 +1299,170 @@ sim.run("PCOMBAT(false)"); go(sim, 0.3)
 slash(sim, 'spec prot'); go(sim, 0.3)
 v = view(sim)
 check('M15: after a switch to Protection the guess gauge is gone (Holy Shield is the gauge now)', not v['guess']['shown'], v['guess'])
+
+# ================================================================ N. the game answers the by-instance calls in other ways: nothing that is up is dropped
+# (the game may give no aura at all for the call that asks for a whole aura by its id, or raise an error: that must never be taken for "the buff is gone")
+MODES = ['data', 'nothing_hidden', 'nothing', 'error_hidden', 'error']
+
+
+def sealv(sim):
+    return view(sim)['seal']
+
+
+def seal_up(sim, key):
+    v, t = sealv(sim), trk(sim)
+    return t['key'] == key and v['shown'] and not v['desat'] and v['label'] == '' and v['ring']['mode'] in ('time', 'obj')
+
+
+for mode in MODES:
+    for order in ('cast_first', 'aura_first'):
+        sim = ret_sim()
+        sim.run("INSTANCE_MODE = %r" % mode)
+        sim.run("PL_CAST_SEAL('command', { order = %r })" % order); go(sim, 1.2)
+        check('N: [%s, %s] a seal cast out of a fight is shown with its ring' % (mode, order), seal_up(sim, 'command') and near(sealv(sim)['ring']['left'], 28.8, 0.6), (sealv(sim), trk(sim)))
+        sim.run("PCOMBAT(true)"); go(sim, 0.7)
+        check('N: [%s, %s] ... and stays when the fight begins (no "no seal" warning)' % (mode, order), seal_up(sim, 'command'), (sealv(sim), trk(sim)))
+        go(sim, 4)
+        check('N: [%s, %s] ... and 4 seconds into the fight, still with its time running down' % (mode, order), seal_up(sim, 'command') and sealv(sim)['ring']['left'] < 25.5, (sealv(sim), trk(sim)))
+        sim.run("PL_CAST_SEAL('light', { order = %r })" % order); go(sim, 1.2)
+        check('N: [%s, %s] a seal cast in the fight replaces it' % (mode, order), seal_up(sim, 'light'), (sealv(sim), trk(sim)))
+        go(sim, 3)
+        check('N: [%s, %s] ... and stays' % (mode, order), seal_up(sim, 'light'), (sealv(sim), trk(sim)))
+        sim.run("PL_UPDATE(PL_FIND('Seal of Light'), { restart = true }, true)"); go(sim, 1.2)
+        check('N: [%s, %s] a refresh the game did not announce does not drop it' % (mode, order), seal_up(sim, 'light'), (sealv(sim), trk(sim)))
+        sim.run("PCOMBAT(false)"); go(sim, 1.5)
+        check('N: [%s, %s] after the fight it is still there, read again with plain numbers' % (mode, order), seal_up(sim, 'light') and sealv(sim)['ring']['mode'] == 'time', (sealv(sim), trk(sim)))
+        sim.run("PL_REMOVE(PL_FIND('Seal of Light'))"); go(sim, 0.3)
+        check('N: [%s, %s] when the game says it is gone it is gone' % (mode, order), trk(sim)['key'] is None and sealv(sim)['desat'], (sealv(sim), trk(sim)))
+    # a seal first cast in a fight
+    sim = ret_sim()
+    sim.run("INSTANCE_MODE = %r; PCOMBAT(true)" % mode); go(sim, 0.5)
+    sim.run("PL_CAST_SEAL('crusader')"); go(sim, 1.2)
+    check('N: [%s] a seal cast in a fight is shown' % mode, seal_up(sim, 'crusader'), (sealv(sim), trk(sim)))
+    go(sim, 5)
+    check('N: [%s] ... and stays' % mode, seal_up(sim, 'crusader'), (sealv(sim), trk(sim)))
+    # hidden names in a fight too
+    sim = ret_sim()
+    sim.run("INSTANCE_MODE = %r; ASK_BY_NAME = false; ASK_BY_ID = false; PCOMBAT(true)" % mode); go(sim, 0.5)
+    sim.run("PL_CAST_SEAL('wisdom')"); go(sim, 1.5)
+    check('N: [%s] a seal cast in a fight whose names are hidden is found by its cast and shown' % mode, seal_up(sim, 'wisdom'), (sealv(sim), trk(sim)))
+    go(sim, 5)
+    check('N: [%s] ... and stays' % mode, seal_up(sim, 'wisdom'), (sealv(sim), trk(sim)))
+
+    # Holy Shield and Vengeance
+    sim = build()
+    slash(sim, 'spec prot'); go(sim, 0.3)
+    sim.run("INSTANCE_MODE = %r" % mode)
+    sim.run("PL_CAST(20925); PL_AURA(20925, { dur = 10, stacks = 4 })"); go(sim, 0.5)
+    check('N: [%s] Holy Shield with 4 charges' % mode, trk(sim, 'shield')['key'] == 'holyshield' and specv(sim)['stack'] == '4' and not specv(sim)['desat'], (trk(sim, 'shield'), specv(sim)))
+    sim.run("PCOMBAT(true)"); go(sim, 1.0)
+    sim.run("PL_UPDATE(PL_FIND('Holy Shield'), { stacks = 3 }, true)"); go(sim, 0.5)
+    check('N: [%s] ... in a fight, a charge used without an event shows' % mode, trk(sim, 'shield')['key'] == 'holyshield' and specv(sim)['stack'] == '3', (trk(sim, 'shield'), specv(sim)))
+    sim = ret_sim()
+    sim.run("INSTANCE_MODE = %r" % mode)
+    sim.run("PL_AURA(20050, { dur = 30, stacks = 1 })"); go(sim, 0.5)
+    check('N: [%s] Vengeance with 1 stack' % mode, trk(sim, 'veng')['key'] == 'vengeance' and specv(sim)['stack'] == '1' and not specv(sim)['desat'], (trk(sim, 'veng'), specv(sim)))
+    sim.run("PCOMBAT(true)"); go(sim, 1.0)
+    upd(sim, 2, quiet=True); go(sim, 0.5)
+    check('N: [%s] ... in a fight, a quiet stack shows' % mode, trk(sim, 'veng')['key'] == 'vengeance' and specv(sim)['stack'] == '2', (trk(sim, 'veng'), specv(sim)))
+    go(sim, 31)
+    check('N: [%s] ... and when it runs out it is gone' % mode, trk(sim, 'veng')['key'] is None, trk(sim, 'veng'))
+
+
+# ================================================================ O. one gauge failing does not stop the others; the failure is written down in plain words
+sim = ret_sim()
+sim.run(r"""
+  local v = PaladinSeals.tracks.veng
+  v.Tick = function() error("Interface\\AddOns\\PaladinSeals\\PaladinSeals.lua:812: attempt to compare number with nil (Hifi-Testrealm)") end
+  v.Feed = function() error("Interface\\AddOns\\PaladinSeals\\PaladinSealsUI.lua:77: attempt to index a secret value") end
+  v.Sync = function() error("something without a place") end
+""")
+sim.run("PL_CAST_SEAL('command')"); go(sim, 1.5)
+check('O1: while another gauge fails on every call, a seal cast is shown with its ring', seal_up(sim, 'command') and near(sealv(sim)['ring']['left'], 28.5, 0.8), (sealv(sim), trk(sim)))
+sim.run("PCOMBAT(true)"); go(sim, 1.0)
+sim.run("PL_CAST_SEAL('light')"); go(sim, 1.5)
+check('O1: ... and a seal cast in a fight replaces it', seal_up(sim, 'light'), (sealv(sim), trk(sim)))
+sim.run("PCOMBAT(false)"); go(sim, 1.0)
+check('O1: ... and after the fight it is still there', seal_up(sim, 'light'), (sealv(sim), trk(sim)))
+fails = L(sim, "return PaladinSeals.failures")
+check('O2: the failures are counted', fails >= 10, fails)
+errs = L(sim, "return ERRORS")
+check('O2: the game\'s error window got each kind once (not once per call)', len(errs) == 3 and any('(clock)' in e for e in errs) and any('(aura event)' in e for e in errs) and any('(sync)' in e for e in errs), errs)
+db = L(sim, "return PaladinSealsDB")
+lines = [x for x in db['log'] if 'error in' in x]
+check('O3: the written record has one line per kind of failure, in plain words and numbers', len(lines) == 3 and all(LOGRE.match(x) for x in lines), lines)
+check('O3: ... the kind and the place in this addon, never the game\'s own words (no name in them)', any('error in clock: compare, paladinseals.lua line 812' in x for x in lines)
+      and any('error in aura event: index, paladinsealsui.lua line 77' in x for x in lines) and any('error in sync: other, no place' in x for x in lines)
+      and not any(re.search(r'(hifi|testrealm)', x) for x in db['log']), lines)
+out = slash(sim, 'log')
+check('O4: /pseal log shows them', sum('error in' in x for x in out) == 3, out)
+out = slash(sim, 'debug')
+check('O4: /pseal debug says how many errors were caught', any('errors caught and skipped: %d' % fails in x or 'errors caught and skipped:' in x for x in out), out)
+check('O4: ... and what the game answered for the by-instance call', any("the game's answer for it:" in x for x in out), out)
+
+# a game that is fine: no errors, nothing in the log about it
+sim = ret_sim()
+sim.run("PL_CAST_SEAL('command')"); go(sim, 1.5)
+check('O5: nothing failing: no errors counted, none in the log', L(sim, "return PaladinSeals.failures") == 0 and not any('error in' in x for x in (L(sim, "return PaladinSealsDB").get('log') or [])))
+
+# the failing look-ups of the game itself never reach the seal either
+for mode in ('error',):
+    sim = ret_sim()
+    sim.run("IDS_MODE = %r; INSTANCE_MODE = %r" % (mode, mode))
+    sim.run("PL_CAST_SEAL('command')"); go(sim, 1.5)
+    sim.run("PCOMBAT(true)"); go(sim, 3)
+    check('O6: [%s] the seal stays through a fight when every id and aura call fails' % mode, seal_up(sim, 'command'), (sealv(sim), trk(sim)))
+    sim.run("PCOMBAT(false)"); go(sim, 1)
+
+
+# ================================================================ P. a game that answers with the wrong buff, or a Cooldown Manager that points at a seal
+for order in ('cast_first', 'aura_first'):
+    sim = ret_sim()
+    sim.run("PL_AURA(19740, { dur = 300 })"); go(sim, 0.3)                     # (Blessing of Might is up too)
+    sim.run("INSTANCE_MODE = 'wrong'")
+    sim.run("PL_CAST_SEAL('command', { order = %r })" % order); go(sim, 1.5)
+    sv = sealv(sim)
+    check('P1: [%s] the game answers every id with the blessing\'s aura: the seal keeps its own 30 s, not the blessing\'s 300 s' % order, seal_up(sim, 'command') and near(sv['ring']['total'], 30, 0.5) and near(sv['ring']['left'], 28.5, 1.0), (sv, trk(sim)))
+    sim.run("PCOMBAT(true)"); go(sim, 3)
+    sv = sealv(sim)
+    check('P1: [%s] ... also in a fight' % order, seal_up(sim, 'command') and sv['ring']['total'] is not None and sv['ring']['total'] < 100, (sv, trk(sim)))
+    sim.run("PCOMBAT(false)")
+
+# the game's Cooldown Manager icon for Vengeance reports the aura instance of the seal (it is not Vengeance's)
+for hidden in (False, True):
+    sim = ret_sim(**(HIDDEN if hidden else {}))
+    sim.run("PL_CAST_SEAL('command')"); go(sim, 1.0)
+    sim.run("CDM_TRACKED = true; CDM_INSTANCE = 'Seal of Command'; PCOMBAT(true)"); go(sim, 3)
+    check('P2: [hidden=%s] an icon that points at the seal does not make the seal Vengeance (and the seal is kept)' % hidden, trk(sim, 'veng')['instance'] is None and not view(sim)['guess']['shown'] and seal_up(sim, 'command'), (trk(sim, 'veng'), trk(sim), view(sim)['guess']['shown']))
+
+
+# the answer is about the wrong aura and does not even carry its instance id: only its name tells
+for fightFirst in (False, True):
+    sim = ret_sim()
+    sim.run("PL_AURA(19740, { dur = 300 })"); go(sim, 0.3)
+    sim.run("INSTANCE_MODE = 'wrong_noid'")
+    sim.run("PL_CAST_SEAL('command')"); go(sim, 1.5)
+    if fightFirst:
+        sim.run("PCOMBAT(true)"); go(sim, 0.5)
+    go(sim, 3)
+    sv = sealv(sim)
+    check('P3: [fight=%s] an answer about the blessing (its name is readable) is not taken for the seal, and the seal is not dropped for it' % fightFirst,
+          seal_up(sim, 'command') and sv['ring']['total'] is not None and sv['ring']['total'] < 100, (sv, trk(sim)))
+
+# nothing at all can be read by the id (no aura, no timer, no text): what was read before is kept and keeps counting down
+for mode in ('nothing', 'error'):
+    sim = ret_sim()
+    sim.run("INSTANCE_MODE = %r; DURATION_WORKS = false; COUNT_WORKS = false" % mode)
+    sim.run("PL_CAST_SEAL('command')"); go(sim, 1.2)
+    sv = sealv(sim)
+    check('P4: [%s] a seal read from the list: a ring with its time' % mode, seal_up(sim, 'command') and sv['ring']['mode'] == 'time' and near(sv['ring']['left'], 28.8, 0.6), (sv, trk(sim)))
+    go(sim, 5)
+    sv = sealv(sim)
+    check('P4: [%s] ... counting down with nothing more to read by its id' % mode, seal_up(sim, 'command') and sv['ring']['mode'] == 'time' and near(sv['ring']['left'], 23.8, 0.8), (sv, trk(sim)))
+    sim.run("PCOMBAT(true)"); go(sim, 3)
+    sv = sealv(sim)
+    check('P4: [%s] ... and into a fight' % mode, seal_up(sim, 'command') and near(sv['ring']['left'], 20.8, 1.0), (sv, trk(sim)))
+    sim.run("PCOMBAT(false)")
 
 print('\n%d passed, %d failed' % (passed, failed))
 sys.exit(1 if failed else 0)

@@ -39,7 +39,7 @@ P.S = S
 -- (live: how often the buff that is up is asked for again by its instance id; proc: Vengeance is not cast, so in a fight the game's hidden
 -- buffs are searched for it)
 local TRACKS = {
-  seal = P.NewTrack({ cands = P.SEALS, pattern = "^Seal of ", duration = 30, live = 0.25 }),
+  seal = P.NewTrack({ cands = P.SEALS, pattern = "^Seal of ", duration = 30, live = 1 }),
   shield = P.NewTrack({ cands = P.SHIELD, stacks = true, duration = 10, live = 0.1 }),
   veng = P.NewTrack({ cands = P.VENGEANCE, stacks = true, duration = 30, live = 0.1, proc = true,
                       known = function() return P.Spec() == "ret" and P.VengeanceKnown() end }),
@@ -55,7 +55,7 @@ local function RegisterAll()
 end
 
 local function SyncAll()
-  for _, T in pairs(TRACKS) do T.Sync() end
+  for _, T in pairs(TRACKS) do P.Try("sync", T.Sync) end            -- (one gauge failing does not stop the others)
 end
 
 -- the picture for a gauge that has nothing to show: the icon of the first seal the player knows
@@ -603,8 +603,8 @@ local function Dirty()
   C_Timer.After(0.05, function()
     dirty = false
     SyncAll()
-    if not InCombat() then RemApply() end
-    Render()
+    if not InCombat() then P.Try("reminders", RemApply) end
+    P.Try("draw", Render)
   end)
 end
 
@@ -620,10 +620,10 @@ pcall(ev.RegisterUnitEvent, ev, "UNIT_HEALTH", "target")
 local ticker
 local function OnTick()
   local now = GetTime()
-  for _, T in pairs(TRACKS) do T.Tick(now) end
+  for _, T in pairs(TRACKS) do P.Try("clock", T.Tick, now) end
   if now - S.lastPoll >= (InCombat() and 1 or 3) then S.lastPoll = now; SyncAll() end
-  if S.hammerAt == nil or now - S.hammerAt >= 0.2 then S.hammerAt = now; HammerUpdate() end
-  Render(now)
+  if S.hammerAt == nil or now - S.hammerAt >= 0.2 then S.hammerAt = now; P.Try("hammer", HammerUpdate) end
+  P.Try("draw", Render, now)
 end
 
 local Init
@@ -637,27 +637,27 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
     local changed = false
     for _, T in pairs(TRACKS) do
       local before = T.rev
-      T.Feed(a2)
+      P.Try("aura event", T.Feed, a2)
       if T.rev ~= before then changed = true end
     end
-    if changed then Render() end                               -- (a buff that changed is drawn at once, the rest waits for the next look)
+    if changed then P.Try("draw", Render) end                  -- (a buff that changed is drawn at once, the rest waits for the next look)
     Dirty()
   elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
     if a1 ~= "player" then return end
     local hit = false
-    for _, T in pairs(TRACKS) do if T.OnCast(a3) then hit = true end end
-    if hit then Render() end
+    for _, T in pairs(TRACKS) do if P.Try("cast", T.OnCast, a3) then hit = true end end
+    if hit then P.Try("draw", Render) end
   elseif event == "UNIT_HEALTH" then
     if a1 == "target" or a1 == nil then HammerUpdate() end
   elseif event == "PLAYER_TARGET_CHANGED" then
     HammerUpdate(); Render()
   elseif event == "PLAYER_DEAD" then
-    for _, T in pairs(TRACKS) do T.Died() end
-    Render()
+    for _, T in pairs(TRACKS) do P.Try("death", T.Died) end
+    P.Try("draw", Render)
   elseif event == "PLAYER_REGEN_DISABLED" then
     local now = GetTime()
-    for _, T in pairs(TRACKS) do T.Mark(now) end               -- (what is on now is not a new buff of the fight)
-    Render()
+    for _, T in pairs(TRACKS) do P.Try("fight start", T.Mark, now) end      -- (what is on now is not a new buff of the fight)
+    P.Try("draw", Render)
   elseif event == "PLAYER_REGEN_ENABLED" then
     SyncAll()
     if S.layoutPending then S.layoutPending = false; LayoutRem() end
@@ -737,7 +737,7 @@ local function RegisterWithSuite()
     icon = "Interface\\Icons\\Ability_ThunderBolt", version = Version(),
     notes = "A ring that runs down with the time left on your Seal, a gauge for Holy Shield (Protection) or Vengeance (Retribution) with its charges or stacks, an icon when Hammer of Wrath can be cast, a swing timer for your auto-attack, and reminders (outside combat) for a missing blessing, aura or Righteous Fury. Pick Retribution or Protection, or let it choose by what you have learned. In a fight the game hides the numbers of your buffs from addons; the gauges are then drawn by the game itself.",
     commands = { "/pseal  - status and help", "/pseal on | off", "/pseal spec auto | ret | prot", "/pseal swing on | off  - the swing timer", "/pseal test  - show a preview",
-                 "/pseal unlock | lock  - move the frames", "/pseal reset  - put the frames back", "/pseal debug  - what the game tells the addon", "/pseal log  - what the addon saw about Vengeance in a fight" },
+                 "/pseal unlock | lock  - move the frames", "/pseal reset  - put the frames back", "/pseal debug  - what the game tells the addon", "/pseal log  - what the addon saw (Vengeance in a fight, and any error)" },
     options = {
       { type = "header", label = "Specialization" },
       { type = "choice", label = "Show the tools for", values = SPEC_LIST, get = SpecGet, set = SpecSet,
@@ -821,9 +821,9 @@ local function Report()
     P.Secrecy(P.VENGEANCE[1].ids[1]), P.Secrecy(P.SEALS[1].ids[1]), P.Secrecy(P.SHIELD[1].ids[1])))
   for _, k in ipairs({ "seal", "shield", "veng" }) do
     local i = TRACKS[k].Info()
-    Say(("%s: %s, timing %s%s, none %s, instance %s (%s, looked at %s s ago), stack %s%s"):format(k, i.key or "nothing", i.src or "-",
+    Say(("%s: %s, timing %s%s, none %s, instance %s (%s, looked at %s s ago, the game's answer for it: %s), stack %s%s"):format(k, i.key or "nothing", i.src or "-",
       i.left and (" (%.1fs of %s)"):format(i.left, Fmt(i.duration)) or (i.hasObj and " (the game's timer)" or (i.permanent and " (permanent)" or "")),
-      tostring(i.none), Fmt(i.instance), i.how or "-", Fmt(i.age), Fmt(i.stack), i.hiddenStack and " (game text)" or ""))
+      tostring(i.none), Fmt(i.instance), i.how or "-", Fmt(i.age), i.ask or "-", Fmt(i.stack), i.hiddenStack and " (game text)" or ""))
   end
   do
     local i = TRACKS.veng.Info()
@@ -833,6 +833,7 @@ local function Report()
       found and (iid and ", its instance can be read" or ", its instance is hidden") or ""))
   end
   Say(("hammer: %s"):format(S.hammer or "off"))
+  Say(("errors caught and skipped: %d%s"):format(P.failures or 0, (P.failures or 0) > 0 and " (the first of each kind is in /pseal log)" or ""))
   if P.Swing then P.Swing.Report() end
   local names = {}
   for _, r in ipairs(NeededReminders() or {}) do names[#names + 1] = r.name end
@@ -872,7 +873,7 @@ SlashCmdList["PALADINSEALS"] = function(msg)
     if a == "clear" then
       P.db.log = {}; Say("log cleared.")
     elseif type(log) ~= "table" or #log == 0 then
-      Say("nothing in the log yet (it records what the game lets the addon read about Vengeance in a fight).")
+      Say("nothing in the log yet (it records what the game lets the addon read about Vengeance in a fight, and any error).")
     else
       Say(("the last %d lines of the log (seconds since login, fight or calm, what happened):"):format(math.min(#log, 25)))
       for i = math.max(1, #log - 24), #log do Say(log[i]) end

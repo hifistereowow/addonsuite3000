@@ -260,14 +260,19 @@ local function IsOwnBuff(iid)
 end
 
 -- what the game answers for ONE aura instance (the id is a plain number even while everything else about the buff is hidden):
--- a table (the aura: its fields are plain, or hidden values), false (there is no such aura any more), nil (the game could not be asked)
+-- a table (the aura: its fields are plain, or hidden values), or nothing. The second answer says what happened: "data", "nothing" (the game
+-- gave no aura: the buff may be gone, or the game may simply not hand out a buff whose fields it hides, so this is NEVER a reason to drop
+-- a buff), "error", "hidden" (the whole answer was a hidden value) or "none" (the game has no such call).
 local function AuraOf(iid)
   local f = C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID
-  if not (f and iid) then return nil end
+  if not (f and iid) then return nil, "none" end
   local ok, a = pcall(f, "player", iid)
-  if not ok or IsSecret(a) then return nil end
-  if a == nil then return false end
-  return Tbl(a)
+  if not ok then return nil, "error" end
+  if IsSecret(a) then return nil, "hidden" end
+  if a == nil then return nil, "nothing" end
+  local tbl = Tbl(a)
+  if tbl then return tbl, "data" end
+  return nil, "nothing"
 end
 
 -- the instance ids of the player's own buffs: plain numbers, in a fight too (the names, times and stacks are what the game hides), or nil
@@ -387,6 +392,34 @@ function P.Log(text)
   while #log > LOG_MAX do table.remove(log, 1) end
 end
 
+-- One gauge's code failing (the game may answer in a way nobody expected) must not stop the other gauges or the drawing. Every call the
+-- events and the clock make goes through this: a failure is written to the log (once per place and kind, as a few plain words: the kind
+-- of error and the line of this addon's code, never the game's own text) and handed to the game's error window once, and the next call goes
+-- on as usual.
+local ERROR_KINDS = { { "compare", "compare" }, { "index", "index" }, { "call", "call" }, { "arithmetic", "arithmetic" }, { "concatenate", "concatenate" },
+                      { "secret", "secret value" }, { "bad argument", "argument" }, { "taint", "taint" }, { "forbidden", "forbidden" },
+                      { "not allowed", "not allowed" }, { "overflow", "overflow" } }
+local failedSeen, failedKinds = {}, 0
+P.failures = 0
+function P.Try(where, fn, ...)
+  local ok, a, b = pcall(fn, ...)
+  if ok then return a, b end
+  P.failures = P.failures + 1
+  local raw = tostring(a)
+  local low = raw:lower()
+  local kind = "other"
+  for _, k in ipairs(ERROR_KINDS) do if low:find(k[1], 1, true) then kind = k[2]; break end end
+  local file, line = low:match("(paladinseals%w*)%.lua:(%d+):")
+  local place = file and (("%s.lua line %s"):format(file, line)) or "no place"
+  local key = where .. kind .. place
+  if not failedSeen[key] and failedKinds < 20 then
+    failedSeen[key] = true; failedKinds = failedKinds + 1
+    P.Log(("error in %s: %s, %s"):format(where, kind, place))
+    local h = geterrorhandler and geterrorhandler()
+    if type(h) == "function" then pcall(h, ("PaladinSeals (%s): %s"):format(where, raw)) end
+  end
+end
+
 -- what the game says about a spell's aura: "NeverSecret", "AlwaysSecret", "ContextuallySecret" (or "?")
 function P.Secrecy(id)
   local f = C_Secrets and C_Secrets.GetSpellAuraSecrecy
@@ -467,7 +500,8 @@ function P.NewTrack(def)
   local lastCast                 -- { cand, at }: the last cast of one of its buffs
   local pending = {}             -- unreadable buffs of ours that just appeared: { id, at }
   local sig, askAllAt = nil, -10
-  local liveAt, gone, objAt, discoverAt, cdmAt, knownAt, knownV, wasFight = -10, 0, -10, -10, -10, -10, false, false
+  local liveAt, missed, objAt, discoverAt, cdmAt, knownAt, knownV, wasFight = -10, 0, -10, -10, -10, -10, false, false
+  local askKind                  -- what the game answered the last time this buff was asked for by its instance id (see AuraOf)
   local logged = {}
   local liveEvery = def.live or 0.2
   tracks[#tracks + 1] = T
@@ -600,6 +634,7 @@ function P.NewTrack(def)
       if expires and (expires - duration) < lastCast.at - 0.5 then expires, duration, obj = nil, nil, nil end
     end
     local switched = s.key ~= c.key
+    local same = (not switched) and iid ~= nil and s.instance == iid          -- (the very buff that was followed a moment ago)
     if switched then Wipe() end
     T.none = false
     s.key, s.cand = c.key, c
@@ -623,6 +658,8 @@ function P.NewTrack(def)
       s.src, s.expires, s.duration, s.obj, s.permanent, s.castKnown = "aura", nil, nil, nil, true, nil
     elseif obj and CanDrawObject(obj) then
       s.src, s.expires, s.duration, s.obj, s.permanent, s.castKnown = "native", nil, nil, obj, nil, nil
+    elseif same and ((s.src == "aura" and s.expires and s.expires > now) or (s.src == "native" and s.obj) or s.permanent) then
+      -- nothing newer could be read this time: what is known about this very buff stays (an answer that is missing is not news)
     elseif not (s.src == "cast" and s.expires and s.expires > now) then
       NoTiming()                                  -- hidden, and no cast estimate to fall back on
     end
@@ -718,6 +755,7 @@ function P.NewTrack(def)
   local function Bind(iid, how)
     local c = T.cands[1]
     if not (c and iid) then return false end
+    if claims[iid] and claims[iid] ~= T then return false end   -- (a buff that another gauge follows is not this one)
     T.objStale = true
     return Adopt(c, { auraInstanceID = iid }, true, how, iid)
   end
@@ -774,6 +812,20 @@ function P.NewTrack(def)
       if id then present[id] = true end
     end
     for id in pairs(T.seen) do if not present[id] then T.seen[id] = nil end end
+    if s.instance and (s.how == "guess" or s.how == "cdm") then          -- (the list of ids is what found it, so the list says when it is gone)
+      if present[s.instance] then
+        missed = 0
+      else
+        missed = missed + 1
+        if missed >= 2 then
+          missed = 0
+          Log("end", ("%s id %s is not there any more"):format(s.key or "?", tostring(s.instance)))
+          Clear(true)
+        end
+      end
+    else
+      missed = 0
+    end
     local best, bestE
     for id in pairs(present) do
       local e = Notice(id, now, not fight)
@@ -805,7 +857,6 @@ function P.NewTrack(def)
     if Bool(info.isFullUpdate) == true then                   -- (everything may be new, the instance ids too)
       T.objStale = true
       T.Mark(now)
-      gone = 1
       T.Sync()
       T.Live(now)
     end
@@ -855,34 +906,30 @@ function P.NewTrack(def)
   end
 
   -- the buff that is followed, asked for by its instance id (no list, no names): its numbers when the game lets them be read, else its own
-  -- timer and its text for the stacks. Done many times a second while the buff is up, and at once for an update event.
+  -- timer and its text for the stacks. Done many times a second while the buff is up, and at once for an update event. This only ever
+  -- REFRESHES: the game answering nothing (it may hide a buff's aura from addons) is not "the buff is gone"; that is told by the game's
+  -- events, by the list of the buffs, by the end of the time and (for a buff found among the new ones) by the list of instance ids.
   function T.Live(now)
     local iid = s.instance
     if not iid then return end
     liveAt = now
-    if claims[iid] and claims[iid] ~= T then              -- (another track has taken this buff)
-      Clear(false)
+    if claims[iid] and claims[iid] ~= T then              -- (another gauge follows this buff: a guessed buff gives way, a known one stays)
+      if def.proc and s.how ~= "read" and s.how ~= "cast" then Clear(false) end
       return
     end
-    local a = AuraOf(iid)
-    if a == false then                                    -- the game has no such aura (twice in a row: a buff that is on its way out)
-      gone = gone + 1
-      if gone >= 2 then
-        gone = 0
-        Log("end", ("%s id %d is not there any more"):format(s.key or "?", iid))
-        Clear(true)
-      end
-      return
+    local a, kind = AuraOf(iid)
+    if kind ~= askKind then
+      askKind = kind
+      if def.proc then Log("ask", ("%s instance call %s"):format(s.key or "?", kind)) end
     end
-    gone = 0
     if a then
-      local c = T.CandOf(a)
-      if (Str(a.name) or Num(a.spellId)) and c ~= s.cand then   -- the id belongs to another buff now
-        Clear(false)
-        return
-      end
+      local got = Num(a.auraInstanceID)
+      if got and got ~= iid then return end                                   -- (the answer is about another aura)
+      if (Str(a.name) or Num(a.spellId)) and T.CandOf(a) ~= s.cand then return end    -- (this id is another buff's now: the events and the next look at the list sort it out)
+    else
+      a = {}                                              -- (no aura given: its timer and its text, asked for by the id, may still answer)
     end
-    Adopt(s.cand, a or {}, true, s.how, iid)
+    Adopt(s.cand, a, true, s.how, iid)
   end
 
   -- look at the buffs again (an event, the safety net, the end of a timer, the end of combat)
@@ -977,7 +1024,7 @@ function P.NewTrack(def)
 
   -- a few plain facts for the debug report
   function T.Info()
-    local o = { key = s.key, src = s.src, instance = s.instance, none = T.none, rev = T.rev, how = s.how }
+    local o = { key = s.key, src = s.src, instance = s.instance, none = T.none, rev = T.rev, how = s.how, ask = askKind }
     if s.expires then o.left = s.expires - GetTime(); o.duration = s.duration end
     o.permanent = s.permanent
     o.hasObj = s.obj ~= nil

@@ -181,15 +181,39 @@ C_UnitAuras.GetAuraApplicationDisplayCount = function(unit, iid, minc, maxc)
   if RESTRICTED then return SECRET(s) end
   return s
 end
-C_UnitAuras.GetAuraDataByAuraInstanceID = function(unit, iid)          -- (the fields are hidden in a fight, the answer itself is not)
+-- the game's window for Lua errors: what reaches it is written down here
+ERRORS = {}
+function geterrorhandler() return function(msg) ERRORS[#ERRORS + 1] = tostring(msg) end end
+-- what the game answers to the call for a whole aura by its instance id. "data": the aura (its fields are hidden values in a fight); "nothing_hidden":
+-- nothing for an aura whose fields are hidden; "nothing": nothing for every aura; "error_hidden" / "error": the game raises an error instead;
+-- "wrong": the aura of another buff (Blessing of Might) for every id, "wrong_noid": the same, without the instance id in it
+INSTANCE_MODE = "data"
+C_UnitAuras.GetAuraDataByAuraInstanceID = function(unit, iid)
   ASKS.instance = (ASKS.instance or 0) + 1
+  local hidden = RESTRICTED and HIDE_FIELDS
+  if INSTANCE_MODE == "nothing" or (INSTANCE_MODE == "nothing_hidden" and hidden) then return nil end
+  if INSTANCE_MODE == "error" or (INSTANCE_MODE == "error_hidden" and hidden) then error("Auras cannot be accessed when secret while tainted") end
+  if INSTANCE_MODE == "wrong" or INSTANCE_MODE == "wrong_noid" then        -- the game answers with another buff's aura (without its id: "wrong_noid")
+    for _, o in ipairs(AURAS) do
+      if live(o) and o.iid ~= iid and o.id == 19740 then
+        local d = data(o)
+        if INSTANCE_MODE == "wrong_noid" then d.auraInstanceID = nil end
+        return d
+      end
+    end
+    return nil
+  end
   local a = byIid(iid)
   if not a then return nil end
   return data(a)
 end
-C_UnitAuras.GetUnitAuraInstanceIDs = function(unit, filter)            -- (plain ids, in a fight too)
+-- the list of the player's own instance ids (plain numbers, in a fight too). IDS_MODE: "list" (the ids), "empty" (an empty list), "error"
+IDS_MODE = "list"
+C_UnitAuras.GetUnitAuraInstanceIDs = function(unit, filter)
   ASKS.ids = (ASKS.ids or 0) + 1
+  if IDS_MODE == "error" then error("not allowed") end
   local list = {}
+  if IDS_MODE == "empty" then return list end
   for _, a in ipairs(AURAS) do
     if live(a) and (not tostring(filter or ""):find("PLAYER") or a.mine) then list[#list + 1] = a.iid end
   end
@@ -218,7 +242,7 @@ C_CooldownViewer = {
 }
 do
   local item = setmetatable({ cooldownID = 901 }, { __index = function(t, k)
-    if k == "auraInstanceID" and CDM_INSTANCE then local a = PL_FIND("Vengeance"); return a and a.iid end
+    if k == "auraInstanceID" and CDM_INSTANCE then local a = PL_FIND(type(CDM_INSTANCE) == "string" and CDM_INSTANCE or "Vengeance"); return a and a.iid end
   end })
   BuffIconCooldownViewer = { GetChildren = function() if CDM_TRACKED then return item end end }
 end
