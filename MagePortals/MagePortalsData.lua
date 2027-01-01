@@ -5,6 +5,15 @@
 -- A portal lasts one minute and only the members of the mage's group can use it, which is why this addon can invite a customer
 -- when it whispers the price.
 
+-- The game lists the key bindings of every addon on every class, so their texts are set before the class is checked.
+BINDING_HEADER_MAGEPORTALS = "Mage Portals"
+BINDING_NAME_MAGEPORTALS_TOGGLE = "Open / close the portal request list"
+BINDING_NAME_MAGEPORTALS_QUEUE = "Show / hide the small request queue"
+BINDING_NAME_MAGEPORTALS_NEXT = "Whisper the price to the next request"
+
+local _, class = UnitClass("player")
+if class ~= "MAGE" then return end                 -- mages only: on every other class nothing is loaded and nothing is listed in Addon Suite 3000
+
 MagePortals_Data = {}
 local D = MagePortals_Data
 

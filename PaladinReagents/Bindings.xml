@@ -1,0 +1,5 @@
+<Bindings>
+  <Binding name="PALADINREAGENTS_TOGGLE" header="PALADINREAGENTS" category="ADDONS">
+    if PaladinReagents_Toggle then PaladinReagents_Toggle() end
+  </Binding>
+</Bindings>

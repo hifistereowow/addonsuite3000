@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Paladin Reagents
+## Notes: Buys your Symbols for you: tick Symbol of Kings and Symbol of Divinity, say how many you want to carry at most, and they are topped up whenever you open a vendor that sells them. For paladins.
+## Version: 1.0.0
+## Group: MageSuite
+## IconTexture: Interface\Icons\INV_Misc_SymbolofKings_01
+## OptionalDeps: MageSuite
+## SavedVariables: PaladinReagentsDB
+PaladinReagentsData.lua
+PaladinReagents.lua

@@ -257,14 +257,25 @@ check('taint: help line lists the new command', '/suite taint' in sim.run("retur
 # ------------------------------------------------------------------ 6. nothing in the shipped Lua mentions the game's tables any more
 import re, glob
 hits = []
+calls = []
+# Tradecraft follows two of the game's popup functions with hooksecurefunc (a hook writes nothing into the game's tables and never
+# shows a popup); those lines and the chat text that names them are the only mentions allowed
+FOLLOW = [r'hooksecurefunc\("StaticPopup_(Show|SetUpPosition)"', r'type\(_G\.StaticPopup_(Show|SetUpPosition)\) == "function"',
+          r'^\s*say\(\("following the game: StaticPopup_Show']
 for path in glob.glob(ROOT + '/*/*.lua'):
     if '/tools/' in path:
         continue
+    mine = '/Tradecraft/' in path.replace(os.sep, '/')
     for n, line in enumerate(open(path, encoding='utf-8'), 1):
         code = line.split('--')[0]
+        if mine and any(re.search(f, code) for f in FOLLOW):
+            continue
         if re.search(r'tinsert\(\s*UISpecialFrames|StaticPopup_Show|StaticPopupDialogs\s*\[|StaticPopupDialogs\s*=|table\.insert\(\s*UISpecialFrames', code):
             hits.append('%s:%d' % (os.path.relpath(path, ROOT), n))
+        if mine and re.search(r'StaticPopup_(Show|Hide|Queue|SetUpPosition)\s*\(|StaticPopupDialogs|UISpecialFrames', code):
+            calls.append('%s:%d' % (os.path.relpath(path, ROOT), n))
 check('source: no write to UISpecialFrames or StaticPopupDialogs, no StaticPopup_Show', not hits, hits)
+check('source: Tradecraft follows the popup functions with hooksecurefunc and never calls them or touches the game\'s lists', not calls, calls)
 
 print('\n%d passed, %d failed' % (passed, failed))
 sys.exit(1 if failed else 0)

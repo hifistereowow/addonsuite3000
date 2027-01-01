@@ -9,7 +9,7 @@ import sys
 import os, sys, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wowsim import Sim, ROOT
-import sw_sim, ml_sim, mr_sim, mp_sim, secure_sim
+import sw_sim, ml_sim, mr_sim, pr_sim, mp_sim, secure_sim
 
 passed = failed = 0
 
@@ -558,6 +558,15 @@ def portals(cls=('Mage', 'MAGE')):
     return sim
 
 
+def reagents(mod, cls):
+    """the reagent buyer of mod (mr_sim: Mage Reagents, pr_sim: Paladin Reagents) on a character of class cls, recording which events it listens to"""
+    sim = mod.build(cls=cls)
+    sim.run(REGREC)
+    mod.load_reg(sim)
+    sim.run("TICK()")
+    return sim
+
+
 def nrows(sim):
     return int(sim.run("return #MagePortals.Sorted()"))
 
@@ -583,10 +592,10 @@ sim.run("SlashCmdList.MAGEPORTALS('off')")
 check('Portals: /mport off agrees with the page (dot grey, switch off)', sim.run("return MageSuite.registry.MagePortals.switch.get()") is False and sim.run("local on = MageSuite.IsActive('MagePortals'); return on") is False)
 sim.run("SlashCmdList.MAGEPORTALS('on')")
 check('Portals: /mport on', sim.run("return MageSuite.registry.MagePortals.switch.get()") is True)
-sim = portals(('Warrior', 'WARRIOR'))
-check('Portals: a character that is not a mage: grey whatever the switch says, nothing listened to', sim.run("local on = MageSuite.IsActive('MagePortals'); return on") is False and sim.run("return LISTENS('CHAT_MSG_CHANNEL')") is False)
 miss = {k: v for k, v in sim.missing().items() if k != 'SetSelected'}
 check('Portals: no unknown widget methods', not miss, miss)
+sim = portals(('Warrior', 'WARRIOR'))
+check('Portals: a character that is not a mage has no page and no switch, and nothing is listened to', sim.run("return MageSuite.registry.MagePortals") is None and sim.run("return LISTENS('CHAT_MSG_CHANNEL')") is False and sim.run("return LISTENS('CHAT_MSG_WHISPER')") is False)
 
 # ------------------------------------------------------------------------------------------ Mage Reagents (automatic buying)
 sim = mr_sim.make()
@@ -597,8 +606,22 @@ sim.run("MageSuite.registry.MageReagents.switch.set(false)")
 check('Reagents: OFF = automatic buying off, the dot is grey with the reason', sim.run("return MageReagents.Config().auto") is False and sim.run("local on, why = MageSuite.IsActive('MageReagents'); return on == false and why:find('Automatic buying at vendors is switched off') ~= nil") is True)
 sim.run("MageSuite.registry.MageReagents.switch.set(true)")
 check('Reagents: ON again', sim.run("return MageReagents.Config().auto") is True and sim.run("local on = MageSuite.IsActive('MageReagents'); return on") is True)
-sim = mr_sim.make(cls=('Warrior', 'WARRIOR'))
-check('Reagents: all classes: the switch is there for a warrior too', sim.run("return MageSuite.registry.MageReagents ~= nil and MageSuite.registry.MageReagents.switch ~= nil") is True)
+sim = reagents(mr_sim, ('Mage', 'MAGE'))
+check('Reagents: a mage: vendors are watched', sim.run("return LISTENS('MERCHANT_SHOW')") is True)
+sim = reagents(mr_sim, ('Paladin', 'PALADIN'))
+check('Reagents: mages only: a paladin has no Mage Reagents page and no switch, and no vendor is watched', sim.run("return MageSuite.registry.MageReagents") is None and sim.run("return LISTENS('MERCHANT_SHOW')") is False)
+
+# ------------------------------------------------------------------------------------------ Paladin Reagents (automatic buying)
+sim = reagents(pr_sim, ('Paladin', 'PALADIN'))
+sw = sim.run("return MageSuite.registry.PaladinReagents.switch")
+check('Paladin Reagents: the page has a switch', sw is not None and sw['label'] == 'Automatic buying at vendors' and 'Buy now' in sw['help'], dict(sw) if sw else None)
+check('Paladin Reagents: on by default, the dot is green, vendors are watched', sim.run("local on = MageSuite.IsActive('PaladinReagents'); return on") is True and sim.run("return LISTENS('MERCHANT_SHOW')") is True)
+sim.run("MageSuite.registry.PaladinReagents.switch.set(false)")
+check('Paladin Reagents: OFF = automatic buying off, the dot is grey with the reason', sim.run("return PaladinReagents.Config().auto") is False and sim.run("local on, why = MageSuite.IsActive('PaladinReagents'); return on == false and why:find('Automatic buying at vendors is switched off') ~= nil") is True)
+sim.run("MageSuite.registry.PaladinReagents.switch.set(true)")
+check('Paladin Reagents: ON again', sim.run("return PaladinReagents.Config().auto") is True and sim.run("local on = MageSuite.IsActive('PaladinReagents'); return on") is True)
+sim = reagents(pr_sim, ('Mage', 'MAGE'))
+check('Paladin Reagents: paladins only: a mage has no Paladin Reagents page and no switch, and no vendor is watched', sim.run("return MageSuite.registry.PaladinReagents") is None and sim.run("return LISTENS('MERCHANT_SHOW')") is False)
 
 print('\n%d passed, %d failed' % (passed, failed))
 sys.exit(1 if failed else 0)

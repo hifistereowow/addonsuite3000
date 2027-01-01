@@ -152,7 +152,7 @@ check('the Register notes at the top of MageSuite.lua mention active and Refresh
 # (tests_switch.py plays every switch; here: they all hand the suite a get/set pair)
 for name, folder in (('MageWand', 'MageWand'), ('MageIntel', 'MageIntel'), ('MageTrade', 'MageTrade'), ('MageReagents', 'MageReagents'), ('MagePortals', 'MagePortalsUI'),
                      ('MageGems', 'MageGems'), ('MageScrolls', 'MageScrolls'), ('MageSheepFocus', 'MageSheepFocus'), ('MageLibrary', 'MageLibrary'), ('DungeonUpgrades', 'DungeonUpgrades'),
-                     ('WarlockDrain', 'WarlockDrain'), ('WarlockStones', 'WarlockStones'), ('PaladinSeals', 'PaladinSealsUI')):
+                     ('WarlockDrain', 'WarlockDrain'), ('WarlockStones', 'WarlockStones'), ('PaladinSeals', 'PaladinSealsUI'), ('PaladinReagents', 'PaladinReagents')):
     text = open(ROOT + '/%s/%s.lua' % (name, folder), encoding='utf-8').read()
     check('%s registers a switch (get and set)' % name, 'switch = {' in text and 'get =' in text and 'set =' in text)
 

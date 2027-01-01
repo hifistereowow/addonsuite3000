@@ -1,8 +1,8 @@
 {
-  "bundle": "2.21.0",
-  "date": "2026-12-30",
+  "bundle": "2.23.0",
+  "date": "2027-01-01",
   "addons": {
-    "MageSuite": "1.15.16",
+    "MageSuite": "1.16.0",
     "MageScrolls": "1.11.1",
     "MageGems": "1.10",
     "MageIntel": "1.8.0",
@@ -10,12 +10,14 @@
     "MageSheepFocus": "2.2",
     "MageTrade": "1.2.0",
     "MageLibrary": "1.1.0",
-    "MageReagents": "1.0.2",
-    "MagePortals": "1.0.2",
+    "MageReagents": "1.1.0",
+    "MagePortals": "1.1.0",
     "DungeonUpgrades": "3.8.1",
     "MageCamera": "1.0.0",
     "WarlockDrain": "1.1.1",
     "WarlockStones": "1.0.0",
-    "PaladinSeals": "1.1.0"
+    "PaladinSeals": "1.1.0",
+    "PaladinReagents": "1.0.0",
+    "Tradecraft": "1.0.0"
   }
 }

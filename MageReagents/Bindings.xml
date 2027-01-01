@@ -1,5 +1,5 @@
 <Bindings>
   <Binding name="MAGEREAGENTS_TOGGLE" header="MAGEREAGENTS" category="ADDONS">
-    MageReagents_Toggle()
+    if MageReagents_Toggle then MageReagents_Toggle() end
   </Binding>
 </Bindings>

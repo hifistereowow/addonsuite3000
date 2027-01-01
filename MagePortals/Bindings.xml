@@ -1,11 +1,11 @@
 <Bindings>
   <Binding name="MAGEPORTALS_TOGGLE" header="MAGEPORTALS" category="ADDONS">
-    MagePortals_Toggle()
+    if MagePortals_Toggle then MagePortals_Toggle() end
   </Binding>
   <Binding name="MAGEPORTALS_QUEUE" category="ADDONS">
-    MagePortals_ToggleQueue()
+    if MagePortals_ToggleQueue then MagePortals_ToggleQueue() end
   </Binding>
   <Binding name="MAGEPORTALS_NEXT" category="ADDONS">
-    MagePortals_QuoteNext()
+    if MagePortals_QuoteNext then MagePortals_QuoteNext() end
   </Binding>
 </Bindings>

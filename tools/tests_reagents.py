@@ -1,4 +1,4 @@
-"""Mage Reagents: the lists, the buying maths, vendor mishaps, the limits, the window in every style, the commands.
+"""Mage Reagents: mages only, the list, the buying maths, vendor mishaps, the limits, the window in every style, the commands.
 
 Runs the real addon Lua in the widget simulation with a made-up vendor, bags and purse (see mr_sim.py).
     python tools/tests_reagents.py            (writes preview images to /tmp)
@@ -107,28 +107,32 @@ def last(sim):
 # ---------------------------------------------------------------- 1. the data
 sim = fresh()
 cnt = dict(sim.run("local t = {} for k, v in pairs(MageReagents_Data.classes) do t[k] = #v end return t").items())
-check('data: the number of reagents per class', cnt == {'MAGE': 3, 'PALADIN': 2, 'PRIEST': 2, 'DRUID': 7, 'SHAMAN': 1, 'WARLOCK': 2, 'ROGUE': 11, 'HUNTER': 8, 'WARRIOR': 0}, cnt)
+check('data: the addon carries the list of the mage and nothing else', cnt == {'MAGE': 3}, cnt)
 rows = arr(sim, "local t = {} for cls, l in pairs(MageReagents_Data.classes) do for _, r in ipairs(l) do t[#t + 1] = cls .. '|' .. r.id .. '|' .. tostring(r.n) .. '|' .. tostring(r.use) .. '|' .. tostring(r.stack) end end return t")
 ids = [int(r.split('|')[1]) for r in rows]
 check('data: no item is listed twice', len(ids) == len(set(ids)), len(ids))
 check('data: every entry has an ID, an English name, a use and a stack size', all(r.split('|')[2] != 'None' and r.split('|')[3] != 'None' and r.split('|')[4] != 'None' for r in rows))
-known = {17020: 'Arcane Powder', 17031: 'Rune of Teleportation', 17032: 'Rune of Portals', 21177: 'Symbol of Kings', 17033: 'Symbol of Divinity',
-         5140: 'Flash Powder', 5060: "Thieves' Tools", 17030: 'Ankh', 2512: 'Rough Arrow', 3033: 'Solid Shot', 11284: 'Accurate Slugs'}
+known = {17020: 'Arcane Powder', 17031: 'Rune of Teleportation', 17032: 'Rune of Portals'}
 got = {int(r.split('|')[1]): r.split('|')[2] for r in rows}
-check('data: well-known item numbers carry the right names', all(got.get(k) == v for k, v in known.items()), [(k, got.get(k)) for k in known if got.get(k) != known[k]])
+check('data: the item numbers carry the right names', got == known, got)
 
-# every class gets its own list
-LISTS = {('Mage', 'MAGE'): ['Arcane Powder', 'Rune of Teleportation', 'Rune of Portals'], ('Paladin', 'PALADIN'): ['Symbol of Divinity', 'Symbol of Kings'],
-         ('Priest', 'PRIEST'): ['Holy Candle', 'Sacred Candle'], ('Shaman', 'SHAMAN'): ['Ankh'], ('Warrior', 'WARRIOR'): [],
-         ('Warlock', 'WARLOCK'): ['Infernal Stone', 'Demonic Figurine'], ('Hunter', 'HUNTER'): ['Rough Arrow', 'Sharp Arrow', 'Razor Arrow', 'Jagged Arrow', 'Light Shot', 'Heavy Shot', 'Solid Shot', 'Accurate Slugs']}
-for cls, names in LISTS.items():
-    s = fresh(cls=cls)
-    got = arr(s, "local t = {} for i, r in ipairs(MageReagents.List()) do t[i] = r.n end return t")
-    check('list: %s sees %s' % (cls[1], names if len(names) < 4 else '%d reagents' % len(names)), got == names, got)
-s = fresh(cls=('Druid', 'DRUID'))
-check('list: a druid sees Wild Berries, Thornroot and the five Rebirth seeds', arr(s, "local t = {} for i, r in ipairs(MageReagents.List()) do t[i] = r.n end return t")[:3] == ['Wild Berries', 'Wild Thornroot', 'Maple Seed'] and sim.run("return #MageReagents.List()") == 3)
-s = fresh(cls=('Rogue', 'ROGUE'))
-check('list: a rogue sees eleven (flash powder, thieves tools, poison reagents and vials)', s.run("return #MageReagents.List()") == 11)
+# the mage sees the three reagents in this order
+got = arr(sim, "local t = {} for i, r in ipairs(MageReagents.List()) do t[i] = r.n end return t")
+check('list: a mage sees Arcane Powder and the runes of Teleportation and Portals', got == ['Arcane Powder', 'Rune of Teleportation', 'Rune of Portals'], got)
+
+# every other class: nothing is loaded, nothing is listed
+OTHERS = [('Paladin', 'PALADIN'), ('Priest', 'PRIEST'), ('Shaman', 'SHAMAN'), ('Warrior', 'WARRIOR'), ('Warlock', 'WARLOCK'),
+          ('Hunter', 'HUNTER'), ('Rogue', 'ROGUE'), ('Druid', 'DRUID')]
+for cls in OTHERS:
+    s_ = fresh(cls=cls)
+    r = arr(s_, "return { tostring(MageReagents), tostring(MageReagents_Data), tostring(SlashCmdList['MAGEREAGENTS']), tostring(MageReagents_Toggle), tostring(MageSuite.registry.MageReagents), tostring(MageReagentsFrame), tostring(MageReagentsDB) }")
+    check('%s: nothing of Mage Reagents is loaded: no command, no page in the suite, no window, no saved data' % cls[1], r == ['nil'] * 7, r)
+    order = arr(s_, "local t = {} for _, id in ipairs(MageSuite.order) do t[#t + 1] = id end return t")
+    check('%s: it is not in the list of the suite' % cls[1], 'MageReagents' not in order, order)
+    go(s_, "{ { id = 17020, price = 1000 } }")
+    check('%s: a vendor visit buys nothing and says nothing' % cls[1], calls(s_) == [] and not chat_has(s_, 'Mage Reagents'), chat(s_))
+    check('%s: its key binding texts exist (the game lists the bindings on every class)' % cls[1],
+          s_.run("return BINDING_HEADER_MAGEREAGENTS ~= nil and BINDING_NAME_MAGEREAGENTS_TOGGLE ~= nil") is True)
 
 # ---------------------------------------------------------------- 2. saved data: by class, no names
 sim = fresh()
@@ -137,12 +141,16 @@ sim.run("MageReagents.AddItem(2589)")
 saved = sim.run("return SER(MageReagentsDB)")
 check('saved: the settings are filed under the class token, not a character', '["MAGE"]' in saved and 'Testchar' not in saved and 'Testrealm' not in saved, saved[:200])
 check('saved: only cfg and class are stored at the top', arr(sim, "local t = {} for k in pairs(MageReagentsDB) do t[#t + 1] = k end table.sort(t) return t") == ['cfg', 'class'])
-s2 = fresh(cls=('Rogue', 'ROGUE'), saved=saved)
-check('saved: another class starts with nothing ticked', s2.run("local n = 0 for _ in pairs(MageReagents.State().on) do n = n + 1 end return n") == 0)
 s3 = fresh(saved=saved)
 check('saved: the mage gets its ticks, maximum and added item back', s3.run("return MageReagents.State().on[17020] == true and MageReagents.MaxOf({ id = 17020 }) == 40 and MageReagents.State().custom[2589] == true") is True)
-after = s2.run("return SER(MageReagentsDB)")
-check('saved: both classes live in one file, still without names', '["MAGE"]' in after and '["ROGUE"]' in after and 'Testchar' not in after)
+# a file that an earlier version wrote holds lists of other classes too: they are left alone
+old = saved.rstrip()
+assert old.endswith('}')
+older = old.replace('["class"]={', '["class"]={["ROGUE"]={["custom"]={},["max"]={[5140]=33},["on"]={[5140]=true}},', 1)
+s4 = fresh(saved=older)
+check('saved: a file from an earlier version is read: the mage gets its own list, not the rogue\'s', s4.run("return MageReagents.State().on[17020] == true and MageReagents.State().on[5140] == nil and #MageReagents.List() == 4") is True)
+after = s4.run("return SER(MageReagentsDB)")
+check('saved: ... and the lists of other classes stay in the file as they were (still without names)', '["ROGUE"]' in after and '[5140]=33' in after and '["MAGE"]' in after and 'Testchar' not in after, after[:300])
 check('first run: defaults are on, announce on, nothing ticked', fresh().run("local c = MageReagents.Config() return c.auto == true and c.announce == true and c.shiftSkips == true and c.freeSlots == 0 and c.spend == 0 and c.reserve == 0") is True)
 
 # ---------------------------------------------------------------- 3. buying
@@ -187,31 +195,30 @@ check('maximum: a negative number becomes 0', sim.run("return MageReagents.MaxOf
 
 # the first suggestion is a full stack
 sim = fresh()
-check('maximum: the suggestion is one stack (20 powder, 10 runes), a rogue gets 1 pair of thieves tools',
+check('maximum: the suggestion is one stack (20 powder, 10 runes); an entry with keep = 1 is suggested as 1',
       sim.run("return MageReagents.MaxOf({ id = 17020, stack = 20 }) == 20 and MageReagents.MaxOf({ id = 17031, stack = 10 }) == 10 and MageReagents.MaxOf({ id = 5060, stack = 1, keep = 1 }) == 1") is True)
 
-# packs: Symbol of Kings by 20
-PAL = ('Paladin', 'PALADIN')
-SOK = "{ { id = 21177, price = 3000, pack = 20 } }"
-sim = fresh(cls=PAL, setup="GIVE(21177, 30)")
-on(sim, 21177, 100)
-go(sim, SOK)
-check('packs: 30 carried, maximum 100: three whole packs, 90 in the bags, never over 100', have(sim, 21177) == 90 and len(calls(sim)) == 3, (have(sim, 21177), calls(sim)))
+# packs: a vendor that sells Arcane Powder by 20
+PACK = "{ { id = 17020, price = 3000, pack = 20 } }"
+sim = fresh(setup="GIVE(17020, 30)")
+on(sim, 17020, 100)
+go(sim, PACK)
+check('packs: 30 carried, maximum 100: three whole packs, 90 in the bags, never over 100', have(sim, 17020) == 90 and len(calls(sim)) == 3, (have(sim, 17020), calls(sim)))
 check('packs: a pack is bought without a quantity (the same on every client)', all(q is None for _, q in calls(sim)), calls(sim))
 check('packs: the gold is 3 x 30s', money(sim) == 1000000 - 9000, money(sim))
-check('packs: the report counts items, not packs', chat_has(sim, 'bought 60 Symbol of Kings for 90s.'), chat(sim))
-sim = fresh(cls=PAL)
-on(sim, 21177, 15)
-go(sim, SOK)
-check('packs: maximum 15 is below one pack, nothing is bought', calls(sim) == [] and have(sim, 21177) == 0)
+check('packs: the report counts items, not packs', chat_has(sim, 'bought 60 Arcane Powder for 90s.'), chat(sim))
+sim = fresh()
+on(sim, 17020, 15)
+go(sim, PACK)
+check('packs: maximum 15 is below one pack, nothing is bought', calls(sim) == [] and have(sim, 17020) == 0)
 pl = sim.run("local p = MageReagents.Plan(); return { p.steps[1].skip, p.steps[1].units }")
 check('packs: ... and the plan says why', pl[1] == 'pack' and pl[2] == 0, dict(pl))
 sim.run("MageReagents.Run('manual')")
 check('packs: ... and /mreg buy tells it in words', chat_has(sim, 'one purchase would go past your maximum'), chat(sim))
-sim = fresh(cls=PAL, setup="SEMANTICS = 'packs'")
-on(sim, 21177, 100)
-go(sim, SOK)
-check('packs: the same result when the client counts packs (older meaning of the quantity)', have(sim, 21177) == 100 and len(calls(sim)) == 5, (have(sim, 21177), calls(sim)))
+sim = fresh(setup="SEMANTICS = 'packs'")
+on(sim, 17020, 100)
+go(sim, PACK)
+check('packs: the same result when the client counts packs (older meaning of the quantity)', have(sim, 17020) == 100 and len(calls(sim)) == 5, (have(sim, 17020), calls(sim)))
 sim = fresh(setup="SEMANTICS = 'packs'")
 on(sim, 17020, 40)
 go(sim)
@@ -269,10 +276,10 @@ on(sim, 17031, 100)
 go(sim)
 check('room: two reagents share the free slots (the first takes both, the second gets none)', have(sim, 17020) == 40 and have(sim, 17031) == 0, (have(sim, 17020), have(sim, 17031)))
 
-# quivers
-HUN = ('Hunter', 'HUNTER')
+# quivers (a mage has no use for arrows, but any item can be added to the list: the bag logic is the same)
 ARROW = "{ { id = 2512, price = 10, pack = 200 } }"
-sim = fresh(cls=HUN, setup="SETBAGS({4, 4}, {0, 1}); FAMILY[2512] = 1; FAMILY[2516] = 2; ITEM(2516, 'Light Shot', 200); FILL(4)")
+ADD_ARROWS = "MageReagents.AddItem(2512)"
+sim = fresh(setup="SETBAGS({4, 4}, {0, 1}); FAMILY[2512] = 1; FAMILY[2516] = 2; ITEM(2516, 'Light Shot', 200); FILL(4)", after=ADD_ARROWS)
 on(sim, 2512, 1000)
 go(sim, ARROW)
 check('quiver: arrows go into the quiver even when the ordinary bags are full (4 slots = 4 packs)', have(sim, 2512) == 800 and len(calls(sim)) == 4, (have(sim, 2512), calls(sim)))
@@ -281,11 +288,11 @@ sim = fresh(setup="SETBAGS({4, 4}, {0, 1}); FILL(4)")
 on(sim, 17020, 40)
 go(sim)
 check('quiver: ordinary reagents do not count the quiver as room', have(sim, 17020) == 0 and chat_has(sim, 'your bags are full'), chat(sim))
-sim = fresh(cls=HUN, setup="SETBAGS({1, 4}, {0, 2}); FAMILY[2512] = 1; FILL(1)")
+sim = fresh(setup="SETBAGS({1, 4}, {0, 2}); FAMILY[2512] = 1; FILL(1)", after=ADD_ARROWS)
 on(sim, 2512, 400)
 go(sim, ARROW)
 check('quiver: an ammo pouch for bullets is no room for arrows', have(sim, 2512) == 0)
-sim = fresh(cls=HUN, setup="SETBAGS({2, 4}, {0, 1}); FAMILY[2512] = 1")
+sim = fresh(setup="SETBAGS({2, 4}, {0, 1}); FAMILY[2512] = 1", after=ADD_ARROWS)
 on(sim, 2512, 400)
 go(sim, ARROW)
 check('quiver: with room everywhere the maximum rules (400 = two packs)', have(sim, 2512) == 400 and len(calls(sim)) == 2, (have(sim, 2512), calls(sim)))
@@ -495,30 +502,31 @@ check('parse: item links and numbers', arr(fresh(), "return { MageReagents.Parse
 # ---------------------------------------------------------------- 8. the window, in every style
 STYLES = (('firstclass', '', 'First Class'), ('miami', '', 'Miami'), ('firstclass', ', theme = false', 'plain'))
 for style, db, label in STYLES:
-    sim = fresh(cls=('Rogue', 'ROGUE'), style=style, db=db, setup="ITEM(5173, 'Deathweed'); ITEM(2928, 'Dust of Decay'); ITEM(8924, 'Dust of Deterioration'); ITEM(2930, 'Essence of Pain'); ITEM(8923, 'Essence of Agony'); ITEM(3777, 'Lethargy Root'); ITEM(3372, 'Leaded Vial'); ITEM(8925, 'Crystal Vial'); GIVE(5140, 23)")
+    sim = fresh(style=style, db=db, setup="ITEM(5173, 'Deathweed'); ITEM(2928, 'Dust of Decay'); ITEM(8924, 'Dust of Deterioration'); ITEM(2930, 'Essence of Pain'); ITEM(8923, 'Essence of Agony'); ITEM(3777, 'Lethargy Root'); ITEM(3372, 'Leaded Vial'); ITEM(8925, 'Crystal Vial'); GIVE(17020, 23)",
+                after="for _, id in ipairs({ 2928, 2930, 3372, 3777, 5173, 8923, 8924, 8925 }) do MageReagents.AddItem(id) end")
     sim.run("MageReagents.Toggle()")
     tick(sim)
     shown = sim.run("return MageReagentsFrame:IsShown()") is True
     fc = sim.run("return MageReagentsFrame.fcui ~= nil")
     check('window [%s]: opens%s' % (label, ' with the First Class art' if style == 'firstclass' and not db else ''), shown and (fc is True) == (style == 'firstclass' and not db), (shown, fc))
     names = arr(sim, "local t = {} for i = 1, 11 do local r = MageReagentsFrame.rows[i]; t[i] = r:IsShown() and r.name:GetText() or '-' end return t")
-    check('window [%s]: eleven rows for a rogue, in the order of the list' % label, names[0] == 'Flash Powder' and names[10] == 'Crystal Vial' and '-' not in names, names)
+    check('window [%s]: eleven rows (three reagents of the mage, then eight added items), in the order of the list' % label, names[0] == 'Arcane Powder' and names[2] == 'Rune of Portals' and names[3] == 'Dust of Decay' and names[10] == 'Crystal Vial' and '-' not in names, names)
     have_txt = sim.run("return MageReagentsFrame.rows[1].have:GetText()")
-    check('window [%s]: the first row shows the 23 flash powder in the bags' % label, have_txt == '23', have_txt)
+    check('window [%s]: the first row shows the 23 Arcane Powder in the bags' % label, have_txt == '23', have_txt)
     sim.run("MageReagentsFrame.rows[1]:Fire('OnClick', 'LeftButton')")
-    check('window [%s]: clicking a row ticks it' % label, sim.run("return MageReagents.State().on[5140]") is True)
+    check('window [%s]: clicking a row ticks it' % label, sim.run("return MageReagents.State().on[17020]") is True)
     sim.run("MageReagentsFrame.rows[1]:Fire('OnClick', 'LeftButton')")
-    check('window [%s]: ... and unticks it' % label, sim.run("return MageReagents.State().on[5140]") is None)
+    check('window [%s]: ... and unticks it' % label, sim.run("return MageReagents.State().on[17020]") is None)
     sim.run("MageReagentsFrame.rows[1].plus:Fire('OnClick')")
-    check('window [%s]: "+" raises the maximum by one and ticks the row' % label, sim.run("return MageReagents.MaxOf({ id = 5140 }) == 21 and MageReagents.State().on[5140] == true") is True)
+    check('window [%s]: "+" raises the maximum by one and ticks the row' % label, sim.run("return MageReagents.MaxOf({ id = 17020 }) == 21 and MageReagents.State().on[17020] == true") is True)
     sim.run("SHIFT = true; MageReagentsFrame.rows[1].plus:Fire('OnClick'); SHIFT = false")
-    check('window [%s]: Shift and "+" raises it by ten' % label, sim.run("return MageReagents.MaxOf({ id = 5140 })") == 31)
+    check('window [%s]: Shift and "+" raises it by ten' % label, sim.run("return MageReagents.MaxOf({ id = 17020 })") == 31)
     sim.run("MageReagentsFrame.rows[1].minus:Fire('OnClick')")
-    check('window [%s]: "-" lowers it by one' % label, sim.run("return MageReagents.MaxOf({ id = 5140 })") == 30)
+    check('window [%s]: "-" lowers it by one' % label, sim.run("return MageReagents.MaxOf({ id = 17020 })") == 30)
     sim.run("local e = MageReagentsFrame.rows[1].edit; e:SetText('1'); e:Fire('OnEditFocusLost'); MageReagentsFrame.rows[1].minus:Fire('OnClick')")
-    check('window [%s]: lowering the maximum to 0 unticks the row' % label, sim.run("return MageReagents.MaxOf({ id = 5140 }) == 0 and MageReagents.State().on[5140] == nil") is True)
+    check('window [%s]: lowering the maximum to 0 unticks the row' % label, sim.run("return MageReagents.MaxOf({ id = 17020 }) == 0 and MageReagents.State().on[17020] == nil") is True)
     sim.run("local e = MageReagentsFrame.rows[1].edit; e:SetText('77'); e:Fire('OnEditFocusLost')")
-    check('window [%s]: typing a number sets the maximum and ticks the row' % label, sim.run("return MageReagents.MaxOf({ id = 5140 }) == 77 and MageReagents.State().on[5140] == true") is True)
+    check('window [%s]: typing a number sets the maximum and ticks the row' % label, sim.run("return MageReagents.MaxOf({ id = 17020 }) == 77 and MageReagents.State().on[17020] == true") is True)
     shown_max = sim.run("return MageReagentsFrame.rows[1].edit:GetText()")
     check('window [%s]: the box shows the maximum' % label, shown_max == '77', shown_max)
     sim.run("MageReagentsFrame.tickAll:Fire('OnClick')")
@@ -539,33 +547,33 @@ for style, db, label in STYLES:
     sim.run("MageReagentsFrame:Fire('OnMouseWheel', -1)")
     check('window [%s]: the wheel scrolls the list by three' % label, sim.run("return MageReagentsFrame.Offset()") == 3)
     first = sim.run("return MageReagentsFrame.rows[1].name:GetText()")
-    check('window [%s]: ... and the rows follow (the fourth reagent is on top)' % label, first == 'Dust of Decay', first)
+    check('window [%s]: ... and the rows follow (the fourth entry, the added item with the lowest number, is on top)' % label, first == 'Rough Arrow', first)
     sim.run("MageReagentsFrame:Fire('OnMouseWheel', -1); MageReagentsFrame:Fire('OnMouseWheel', -1); MageReagentsFrame:Fire('OnMouseWheel', -1)")
     check('window [%s]: it cannot scroll past the end (14 in the list: 3 below)' % label, sim.run("return MageReagentsFrame.Offset()") == 3, sim.run("return MageReagentsFrame.Offset()"))
     check('window [%s]: an added item shows "added by you" and a remove button' % label, sim.run("local r = MageReagentsFrame.rows[11]; return r.entry.custom == true and r.del:IsShown() == true and r.use:GetText()") == 'added by you')
     sim.run("MageReagentsFrame.rows[11]:Fire('OnClick', 'RightButton')")
     check('window [%s]: right-clicking an added item removes it' % label, sim.run("return #MageReagents.List()") == 13)
-    sim.run("MageReagentsFrame.rows[1]:Fire('OnClick', 'RightButton')")
-    check('window [%s]: right-clicking a class reagent does nothing' % label, sim.run("return #MageReagents.List()") == 13)
     sim.run("MageReagentsFrame:Fire('OnMouseWheel', 5)")
     check('window [%s]: scrolling back to the top' % label, sim.run("return MageReagentsFrame.Offset()") == 0)
+    sim.run("MageReagentsFrame.rows[1]:Fire('OnClick', 'RightButton')")
+    check('window [%s]: right-clicking a reagent of the mage does nothing' % label, sim.run("return #MageReagents.List()") == 13)
     # tooltips, vendor
     sim.run("MageReagentsFrame.rows[1]:Fire('OnEnter')")
     tip = arr(sim, "return TIP.lines")
-    check('window [%s]: hovering a row shows its name and numbers' % label, any('Flash Powder' in t for t in tip) and any('Keep up to' in t for t in tip), tip)
+    check('window [%s]: hovering a row shows its name and numbers' % label, any('Arcane Powder' in t for t in tip) and any('Keep up to' in t for t in tip), tip)
     sim.run("MageReagentsFrame.rows[1]:Fire('OnLeave')")
-    sim.run("MageReagents.State().on[5140] = true; MageReagents.SetMax(5140, 60); MageReagents.Config().auto = false")
-    sim.run("VENDOR(%s)" % ("{ { id = 5140, price = 25 }, { id = 3371, price = 20, pack = 5 } }"))
+    sim.run("MageReagents.State().on[17020] = true; MageReagents.SetMax(17020, 60); MageReagents.Config().auto = false")
+    sim.run("VENDOR(%s)" % ("{ { id = 17020, price = 25 }, { id = 3371, price = 20, pack = 5 } }"))
     tick(sim)
     add = sim.run("return MageReagentsFrame.rows[1].add:GetText()")
     foot1, foot2 = sim.run("return MageReagentsFrame.Foot()")
     check('window [%s]: with a vendor open a row shows what would be bought (+37)' % label, add == '+37', add)
-    check('window [%s]: ... and the line below the list says so, with the price' % label, 'This vendor:' in foot1 and '37 Flash Powder' in foot1 and 'press Buy now' in foot1, foot1)
+    check('window [%s]: ... and the line below the list says so, with the price' % label, 'This vendor:' in foot1 and '37 Arcane Powder' in foot1 and 'press Buy now' in foot1, foot1)
     sim.run("MageReagentsFrame.buyButton:Fire('OnClick')")
     tick(sim)
-    check('window [%s]: Buy now buys' % label, have(sim, 5140) == 60, have(sim, 5140))
+    check('window [%s]: Buy now buys' % label, have(sim, 17020) == 60, have(sim, 17020))
     foot1, foot2 = sim.run("return MageReagentsFrame.Foot()")
-    check('window [%s]: ... and the window tells what the last visit did' % label, 'Last visit:' in foot2 and 'bought 37 Flash Powder' in foot2, foot2)
+    check('window [%s]: ... and the window tells what the last visit did' % label, 'Last visit:' in foot2 and 'bought 37 Arcane Powder' in foot2, foot2)
     add = sim.run("return MageReagentsFrame.rows[1].add:GetText()")
     check('window [%s]: the preview is empty afterwards' % label, add == '', add)
     sim.run("LEAVE()")
@@ -581,14 +589,11 @@ for style, db, label in STYLES:
     note_nil(sim)
     check('window [%s]: only methods that the simulation does not draw are unknown' % label, set(miss) <= {'SetNumeric', 'HasFocus', 'SetTextInsets', 'SetAutoFocus', 'SetTextColor', 'SetFont', 'SetMaxLetters', 'SetJustifyH', 'SetEnabled', 'SetDesaturated', 'SetWordWrap', 'HighlightText', 'ClearFocus', 'SetShown', 'SetFontString', 'RegisterForClicks', 'RegisterForDrag', 'SetClampedToScreen', 'SetBackdrop', 'SetBackdropBorderColor', 'EnableMouseWheel', 'SetTexCoord', 'SetHyperlink'}, miss)
 
-# a hunter with ammo in a vendor; a warrior with nothing
-sim = fresh(cls=('Warrior', 'WARRIOR'))
-sim.run("MageReagents.Toggle()")
-tick(sim)
-empty_shown = sim.run("return MageReagentsFrame:IsShown() and MageReagentsFrame.rows[1]:IsShown()")
-check('warrior: an empty list shows no rows (and an explanation instead)', empty_shown is False)
+# a mage whose list is emptied of its ticks: a vendor visit with nothing ticked does nothing
+sim = fresh()
+sim.run("MageReagents.State().on = {}")
 go(sim)
-check('warrior: a vendor visit with an empty list does nothing', calls(sim) == [])
+check('nothing ticked: a vendor visit does nothing', calls(sim) == [])
 
 # ---------------------------------------------------------------- 9. fallbacks, the suite page
 sim = fresh(after="MageSuite.FirstClass.BuildMR = function() error('no art') end")
@@ -652,7 +657,10 @@ toc = src[base + '/MageReagents.toc']
 check('files: the toc has the interface number, a title, the saved variables and no author', '## Interface: 16001' in toc and '## Title: Mage Reagents' in toc and '## SavedVariables: MageReagentsDB' in toc and not re.search(r'##\s*Author', toc), toc[:300])
 listed = [l.strip() for l in toc.splitlines() if l.strip() and not l.startswith('#')]
 check('files: every file named in the toc exists', all(os.path.exists(base + '/' + f) for f in listed) and listed == ['MageReagentsData.lua', 'MageReagents.lua'], listed)
-check('files: the key binding is declared', 'MAGEREAGENTS_TOGGLE' in src[base + '/Bindings.xml'] and 'MageReagents_Toggle()' in src[base + '/Bindings.xml'])
+check('files: the key binding is declared, and runs its function only if it exists (on other classes the addon is not loaded)', 'MAGEREAGENTS_TOGGLE' in src[base + '/Bindings.xml'] and 'if MageReagents_Toggle then MageReagents_Toggle() end' in src[base + '/Bindings.xml'])
+pal = fresh(cls=('Paladin', 'PALADIN'))
+check('files: on a paladin the key binding runs without an error', pal.run("local f = loadstring('if MageReagents_Toggle then MageReagents_Toggle() end'); return pcall(f)") is True)
+check('files: the toc and the data file say that it is for mages', '## Notes:' in toc and 'For mages.' in toc and 'every class' not in toc.lower() and 'class = "MAGE"' not in src[base + '/MageReagentsData.lua'] and 'if class ~= "MAGE" then return end' in src[base + '/MageReagentsData.lua'])
 check('files: the binding texts exist', sim.run("return BINDING_NAME_MAGEREAGENTS_TOGGLE ~= nil and BINDING_HEADER_MAGEREAGENTS ~= nil and MageReagents_Toggle ~= nil") is True)
 lua_src = src[base + '/MageReagents.lua']
 code_only = re.sub(r'--[^\n]*', '', lua_src)                    # (comments may talk about these)

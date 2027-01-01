@@ -308,6 +308,13 @@ rt[..., 3] = 1.0
 save_tga('fc_mp_title', np.clip(np.rint(rt * 255), 0, 255).astype(np.uint8))
 DATA['mp_title'] = ('fc_mp_title', (L.W - mpt.shape[1] / S) / 2, 0, mpt.shape[1] / S, mpt.shape[0] / S, {})
 
+# ------------------------------------------------------------------ Paladin Reagents window (860 x 650, the same scene and glass table, see art/pr_art.py)
+prt = load(EXP + '/pr_title.png')
+rt = resize(prt, 1024, 256)
+rt[..., 3] = 1.0
+save_tga('fc_pr_title', np.clip(np.rint(rt * 255), 0, 255).astype(np.uint8))
+DATA['pr_title'] = ('fc_pr_title', (L.W - prt.shape[1] / S) / 2, 0, prt.shape[1] / S, prt.shape[0] / S, {})
+
 # ------------------------------------------------------------------ UI primitives (64x64 unless noted)
 SS = 8
 

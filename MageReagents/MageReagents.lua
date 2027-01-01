@@ -1,7 +1,7 @@
--- Mage Reagents: buys the reagents of your class for you.
+-- Mage Reagents: buys the reagents of a mage for you.
 --
---   * A list made for your class (a mage sees Arcane Powder and the runes, a paladin the Symbols, a druid the seeds ...). Tick the
---     reagents you want and say how many you want to carry at most ("keep up to").
+--   * A list of what a mage uses (Arcane Powder and the runes of Teleportation and Portals). Tick the reagents you want and say how
+--     many you want to carry at most ("keep up to").
 --   * When you open a vendor that sells a ticked reagent, the missing ones are bought: never more than the number you chose, never
 --     more than your gold, your bag space and your own limits allow.
 --   * Hold Shift while you open a vendor to skip buying. /mreg buy buys at the open vendor on request.
@@ -9,13 +9,10 @@
 --   * Nothing is written into the game's own tables or frames and nothing is hooked: the vendor is only asked what it sells, and
 --     BuyMerchantItem is called the way the vendor window itself calls it.
 --
--- Every class can use it. Hunters and warriors have no vendor reagents of their own, so their list starts empty.
+-- Mages only: MageReagentsData.lua stops on every other class, so nothing here is loaded and nothing is listed in Addon Suite 3000.
 
 local D = MageReagents_Data
 if not D then return end
-
-BINDING_HEADER_MAGEREAGENTS = "Mage Reagents"
-BINDING_NAME_MAGEREAGENTS_TOGGLE = "Open / close the reagent list"
 
 local PREFIX = "|cff6fe6f0Mage Reagents|r: "
 local function say(m) print(PREFIX .. tostring(m)) end
@@ -51,7 +48,8 @@ local function Money(c)
 end
 
 ---------------------------------------------------------------- saved data
--- Settings belong to the class, not to a character: every mage on the account shares one list. (No character or realm names are saved.)
+-- Settings belong to the class, not to a character: every mage on the account shares one list. (No character or realm names are saved.
+-- Lists that earlier versions saved for other classes stay in the file untouched; this addon never reads them.)
 local DEFAULTS = { auto = true, announce = true, shiftSkips = true, alpha = 1, freeSlots = 0, spend = 0, reserve = 0 }
 local db, cfg, cs
 local classFile, className = "UNKNOWN", "your class"
@@ -325,7 +323,7 @@ end
 ---------------------------------------------------------------- buying
 local SHORT = { gold = "not enough gold", room = "your bags are full", spend = "the spending limit is reached", stock = "the vendor has no more" }
 
--- the purchases of one step. A vendor that sells in packs (Symbol of Kings by 20, vials by 5) is asked for one pack per call, without
+-- the purchases of one step. A vendor that sells in packs (20 of an item, 5 of another) is asked for one pack per call, without
 -- a quantity: that is the same on every client. Single items are bought in chunks of the most the vendor allows per call.
 local function CallsOf(st)
   local calls = {}
@@ -776,7 +774,7 @@ local function BuildWindow(useFC)
   local foot1 = FS(P, 11, PAL.txt, "LEFT", PW - 24); At(foot1, 12, 382)
   local foot2 = FS(P, 11, PAL.muted, "LEFT", PW - 24); At(foot2, 12, 402)
   local foot3 = FS(P, 10, PAL.dim, "LEFT", PW - 24); At(foot3, 12, 424)
-  foot3:SetText("Reagents that only drop (Light Feather, Shiny Fish Scales, Fish Oil) cannot be bought, so they are not listed.   /mreg help")
+  foot3:SetText("Reagents that only drop cannot be bought, so they are not listed.   /mreg help")
 
   -- a scroll indicator at the right end of the list (the First Class window draws its own)
   local sbar
@@ -921,7 +919,7 @@ local function RegisterWithSuite()
     title = "Mage Reagents", shortTitle = "Mage Reagents",
     icon = "Interface\\Icons\\INV_Misc_Dust_02",
     version = (function() local f = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata; return f and f("MageReagents", "Version") or nil end)(),
-    notes = "Buys your class reagents for you. Tick the reagents you want in a list made for your class, say how many you want to carry at most, and they are topped up whenever you open a vendor that sells them. Works on every class.",
+    notes = "Buys your reagents for you: Arcane Powder and the runes of Teleportation and Portals. Tick the ones you want, say how many you want to carry at most, and they are topped up whenever you open a vendor that sells them. For mages.",
     open = function() Toggle() end,
     switch = {
       label = "Automatic buying at vendors",
@@ -950,7 +948,7 @@ local function RegisterWithSuite()
       { type = "stepper", label = "Window opacity", min = 20, max = 100, step = 10, fmt = "%d%%",
         get = function() return math.floor((cfg.alpha or 1) * 100 + 0.5) end,
         set = function(v) cfg.alpha = v / 100; if ui and ui.ApplyAlpha then ui.ApplyAlpha() end end },
-      { type = "text", label = "Nothing is bought until you tick a reagent. The number next to it is the most you want to carry: a vendor visit only fills the gap up to it. Items sold in packs (Symbol of Kings by 20) are bought in whole packs without passing your maximum." },
+      { type = "text", label = "Nothing is bought until you tick a reagent. The number next to it is the most you want to carry: a vendor visit only fills the gap up to it. Items that a vendor sells in packs are bought in whole packs without passing your maximum." },
     },
   })
   return true

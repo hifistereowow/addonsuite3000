@@ -12,12 +12,7 @@
 -- This file: settings, requests, whispers, payments, statistics and the slash commands. MagePortalsUI.lua: windows.
 
 local D, P = MagePortals_Data, MagePortals_Parse
-if not (D and P) then return end
-
-BINDING_HEADER_MAGEPORTALS = "Mage Portals"
-BINDING_NAME_MAGEPORTALS_TOGGLE = "Open / close the portal request list"
-BINDING_NAME_MAGEPORTALS_QUEUE = "Show / hide the small request queue"
-BINDING_NAME_MAGEPORTALS_NEXT = "Whisper the price to the next request"
+if not (D and P) then return end                   -- (MagePortalsData.lua stops on every class but the mage: then none of the files loads)
 
 MagePortals = MagePortals or {}
 local M = MagePortals

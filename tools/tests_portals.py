@@ -421,13 +421,19 @@ sim.run("CHAT = {}; SLASH('debug')"); check('debug in chat', chat_has(sim, 'port
 sim.run("CHAT = {}; SLASH('help')"); check('help in chat', chat_has(sim, '/mport'))
 note_nil(sim)
 
-# ----------------------------------------------------------------------------------------------- not a mage
-sim = fresh(cls=('Warrior', 'WARRIOR'))
-check('a warrior: not a mage', one(sim, "return MagePortals.IsMage()") is False)
-sim.run("SAYC('WTB port to SW', 'Aldric', 'Trade - City', 'Player-1-A1')")
-check('a warrior: nothing is listed', one(sim, "return #MagePortals.Sorted()") == 0)
-sim.run("SlashCmdList['MAGEPORTALS']('')")
-check('a warrior: the command explains', chat_has(sim, 'for mages'), chat(sim))
+# ----------------------------------------------------------------------------------------------- not a mage: nothing is loaded
+ALL_CLASSES = [('Warrior', 'WARRIOR'), ('Paladin', 'PALADIN'), ('Hunter', 'HUNTER'), ('Rogue', 'ROGUE'), ('Priest', 'PRIEST'),
+               ('Shaman', 'SHAMAN'), ('Warlock', 'WARLOCK'), ('Druid', 'DRUID')]
+for cls in ALL_CLASSES:
+    sim = make(files=['MagePortalsData', 'MagePortalsParse', 'MagePortals', 'MagePortalsUI'], cls=cls)
+    r = arr(sim, "return { tostring(MagePortals), tostring(MagePortals_Data), tostring(MagePortals_Parse), tostring(SlashCmdList['MAGEPORTALS']), tostring(MagePortals_Toggle), tostring(MageSuite.registry.MagePortals), tostring(MagePortalsFrame), tostring(MagePortalsDB) }")
+    check('%s: nothing of Mage Portals is loaded, it has no command, no page in the suite and no window' % cls[1], r == ['nil'] * 7 + ['nil'], r)
+    sim.run("SAYC('WTB port to SW', 'Aldric', 'Trade - City', 'Player-1-A1'); SlashCmdList['MAGEPORTALS'] = SlashCmdList['MAGEPORTALS']")
+    check('%s: chat lines and the suite list run without a word from the addon' % cls[1], not chat_has(sim, 'Mage Portals') and sim.run("return MageSuite.registry.MagePortals") is None, chat(sim))
+    listed = arr(sim, "local t = {} for _, id in ipairs(MageSuite.order) do t[#t + 1] = id end return t")
+    check('%s: it is not in the list of the suite' % cls[1], not any('MagePortals' in x for x in listed), listed)
+    check('%s: its key binding texts exist (the game lists the bindings on every class)' % cls[1],
+          sim.run("return BINDING_HEADER_MAGEPORTALS ~= nil and BINDING_NAME_MAGEPORTALS_TOGGLE ~= nil and BINDING_NAME_MAGEPORTALS_QUEUE ~= nil and BINDING_NAME_MAGEPORTALS_NEXT ~= nil") is True)
 
 # ----------------------------------------------------------------------------------------------- horde
 sim = fresh()
@@ -649,10 +655,6 @@ sim.run("MagePortals.Queue().closeBtn:Fire('OnClick'); TICK(2)")
 check('the x of the queue hides it and keeps it off', one(sim, "return MagePortals.Queue():IsShown()") is False and one(sim, "return MagePortals.Cfg().queueShow") is False)
 sim.run("MagePortals.Cfg().queueShow = true; MagePortals.RefreshQueue()")
 
-# a warrior: no queue, but the suite page still opens
-sim = full(cls=('Warrior', 'WARRIOR'))
-check('a warrior has no queue', one(sim, "return MagePortals.Queue()") is None)
-
 # the trade window price hint
 sim = full()
 sim.run("MagePortals.Cfg().invite = 'never'; TradeFrame = CreateFrame('Frame', 'TradeFrame', UIParent); TradeFrame:SetSize(340, 440); TradeFrame:SetPoint('CENTER'); TradeFrame:Show()")
@@ -691,9 +693,6 @@ check('every option of the suite page reads and writes its setting', ok_all)
 # the status dot of the suite list: green while watching the chat, grey when not (and on a character that is not a mage)
 r = arr(sim, "local a = MageSuite.IsActive('MagePortals'); SlashCmdList['MAGEPORTALS']('off'); local b, why = MageSuite.IsActive('MagePortals'); SlashCmdList['MAGEPORTALS']('on'); local c = MageSuite.IsActive('MagePortals'); return { a, b, why, c }")
 check('suite dot: watching = green, /mport off = grey with the reason, /mport on = green', r[0] is True and r[1] is False and 'Not watching' in r[2] and '/mport on' in r[2] and r[3] is True, r)
-sim = full(cls=('Warrior', 'WARRIOR'))
-r = arr(sim, "local a, why = MageSuite.IsActive('MagePortals'); return { a, why }")
-check('suite dot: a character that is not a mage = grey, "is for mages"', r[0] is False and 'for mages' in r[1], r)
 sim = full()
 check('the suite page opens the window', one(sim, "MageSuite.registry.MagePortals.open(); return MagePortals.UI():IsShown()") is True)
 sim.run("MagePortals.UI():Hide(); MageSuite.Open('MagePortals'); TICK(4)")
@@ -711,6 +710,11 @@ sim.run("CHAT = {}; MagePortals_QuoteNext()")
 check('binding: nobody left', chat_has(sim, 'no request is waiting'), chat(sim))
 bind = open(ROOT + '/MagePortals/Bindings.xml').read() if os.path.exists(ROOT + '/MagePortals/Bindings.xml') else ''
 check('Bindings.xml names all three functions', all(x in bind for x in ('MagePortals_Toggle()', 'MagePortals_ToggleQueue()', 'MagePortals_QuoteNext()')))
+codes = re.findall(r'<Binding [^>]*>(.*?)</Binding>', bind, re.S)
+check('Bindings.xml: every key runs its function only if it exists (a key bound on a mage does nothing on another class)', len(codes) == 3 and all(c.strip().startswith('if MagePortals_') for c in codes), codes)
+other = make(cls=('Paladin', 'PALADIN'))
+res = [other.run("local f = loadstring(%s); return pcall(f)" % lua_str(c.strip())) for c in codes]
+check('Bindings.xml: on a paladin the three keys run without an error', all(r is True for r in res), res)
 
 # opacity
 sim = full()

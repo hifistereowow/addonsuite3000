@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Tradecraft
+## Notes: Puts the "Do you want to replace this enchant?" question (Yes / No) right under the Enchant button of the Professions window, or under the trade window when you enchant an item in a trade, so the mouse hardly has to move. Works on every class.
+## Version: 1.0.0
+## Group: MageSuite
+## IconTexture: Interface\Icons\Trade_Engraving
+## OptionalDeps: MageSuite
+## SavedVariables: TradecraftDB
+Tradecraft.lua
+TradecraftUI.lua

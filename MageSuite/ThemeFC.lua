@@ -587,6 +587,27 @@ function FC.BuildMR(frame)
   return nil, FC.mrError
 end
 
+---------------------------------------------------------------- Paladin Reagents window (860 x 650)
+-- The same scene and glass table with the neon sign "Paladin Reagents". PaladinReagents.lua puts the heading and the tools at the top
+-- of the table, the column titles under them, and the list of reagents at rows (its scroll indicator is drawn at the right end).
+FC.PR = {
+  W = 860, H = 650,
+  panel = { x = 16, y = 66, w = 828, h = 448 },
+  line = 149,                                       -- hairline under the column titles (y in the window)
+  rows = { x = 26, y = 154, w = 792, h = 26, count = 11 },
+}
+
+-- Same contract as FC.BuildDU.
+function FC.BuildPR(frame)
+  FC.partialPR = nil
+  local ok, res = pcall(BuildDU, frame, { layout = FC.PR, title = "pr_title", partial = "partialPR" })
+  if ok then FC.prUI = res; return res end
+  FC.prError = tostring(res)
+  if FC.partialPR then for _, f in ipairs(FC.partialPR.made) do pcall(f.Hide, f) end end
+  FC.partialPR = nil
+  return nil, FC.prError
+end
+
 ---------------------------------------------------------------- Mage Portals window (860 x 650)
 -- The same scene and glass table with the neon sign "Mage Portals". MagePortals.lua puts the heading and the view tabs at the top
 -- of the table, the column titles under them, and the list of requests at rows (its scroll indicator is drawn at the right end).

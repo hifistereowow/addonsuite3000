@@ -9,6 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 lua = LuaRuntime(unpack_returned_tuples=True)
 lua.execute("loadstring = loadstring or load; unpack = unpack or table.unpack")
+lua.execute("function UnitClass() return 'Mage', 'MAGE' end")          # (the data file stops on every class but the mage)
 for f in ('MagePortalsData', 'MagePortalsParse'):
     r = lua.execute("local f,e=loadstring(%s,'%s'); if not f then return e end; f()" % (
         '[==[' + open(ROOT + '/MagePortals/%s.lua' % f, encoding='utf-8').read() + ']==]', f))
