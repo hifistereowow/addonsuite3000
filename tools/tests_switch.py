@@ -9,7 +9,7 @@ import sys
 import os, sys, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wowsim import Sim, ROOT
-import sw_sim, ml_sim, mr_sim, pr_sim, mp_sim, secure_sim
+import sw_sim, ml_sim, mr_sim, pr_sim, mp_sim, secure_sim, pm_sim
 
 passed = failed = 0
 
@@ -622,6 +622,34 @@ sim.run("MageSuite.registry.PaladinReagents.switch.set(true)")
 check('Paladin Reagents: ON again', sim.run("return PaladinReagents.Config().auto") is True and sim.run("local on = MageSuite.IsActive('PaladinReagents'); return on") is True)
 sim = reagents(pr_sim, ('Mage', 'MAGE'))
 check('Paladin Reagents: paladins only: a mage has no Paladin Reagents page and no switch, and no vendor is watched', sim.run("return MageSuite.registry.PaladinReagents") is None and sim.run("return LISTENS('MERCHANT_SHOW')") is False)
+
+# ------------------------------------------------------------------------------------------ Paladin Macros (keeping the macros up to date)
+sim = pm_sim.build(known=['Judgement', 'Holy Strike', 'Divine Shield'])
+sw = sim.run("return MageSuite.registry.PaladinMacros.switch")
+check('Paladin Macros: the page has a switch', sw is not None and sw['label'] == 'Keep my macros up to date' and 'macros it made stay' in sw['help'], dict(sw) if sw else None)
+check('Paladin Macros: on by default, the dot is green, spells and macros are watched', sim.run("local on = MageSuite.IsActive('PaladinMacros'); return on") is True and sim.run("return LISTENS('SPELLS_CHANGED') and LISTENS('UPDATE_MACROS')") is True)
+sim.run("SLASH('make')")
+made = int(sim.run("return #MACRONAMES()"))
+sim.run("MageSuite.registry.PaladinMacros.switch.set(false)")
+check('Paladin Macros: OFF = no event is watched any more, the dot is grey with the reason, and the macros that were made stay',
+      sim.run("return LISTENS('SPELLS_CHANGED') or LISTENS('UPDATE_MACROS') or LISTENS('PLAYER_REGEN_ENABLED')") is False
+      and sim.run("local on, why = MageSuite.IsActive('PaladinMacros'); return on == false and why:find('Keep my macros up to date is switched off') ~= nil") is True and int(sim.run("return #MACRONAMES()")) == made and made == 2)
+sim.run("e0 = EDITS; SLASH('stop off'); FIRE('SPELLS_CHANGED'); TICK()")
+check('Paladin Macros: OFF: a changed option or a new spell writes nothing', sim.run("return EDITS == e0") is True and '/stopcasting' in sim.run("return MACROTEXT('PalBubble')"))
+sim.run("MageSuite.registry.PaladinMacros.switch.set(true); TICK()")
+check('Paladin Macros: ON again: the events are back, the dot is green, and what changed while it was off is written', sim.run("local on = MageSuite.IsActive('PaladinMacros'); return on") is True and sim.run("return LISTENS('SPELLS_CHANGED')") is True
+      and '/stopcasting' not in sim.run("return MACROTEXT('PalBubble')"))
+sim.run("COMBAT(true); SLASH('stop on'); TICK()")
+check('Paladin Macros: a change in combat waits: the page says so, nothing is written in combat', sim.run("local n = MageSuite.registry.PaladinMacros.switch.note(); return n") == 'changes when combat ends' and sim.run("return COMBAT_EDITS") == 0)
+sim.run("COMBAT(false); TICK()")
+check('Paladin Macros: ... and it is written when the fight is over', sim.run("return MageSuite.registry.PaladinMacros.switch.note()") is None and '/stopcasting' in sim.run("return MACROTEXT('PalBubble')") and sim.run("return COMBAT_EDITS") == 0)
+sim.run("SLASH('off')")
+check('Paladin Macros: /pmac off agrees with the page (dot grey, switch off)', sim.run("return MageSuite.registry.PaladinMacros.switch.get()") is False and sim.run("local on = MageSuite.IsActive('PaladinMacros'); return on") is False)
+sim.run("SLASH('on')")
+check('Paladin Macros: /pmac on', sim.run("return MageSuite.registry.PaladinMacros.switch.get()") is True)
+for cls in ('MAGE', 'WARLOCK', 'PRIEST'):
+    sim = pm_sim.build(klass=cls)
+    check('Paladin Macros: paladins only: a %s has no page and no switch, and nothing is watched' % cls.lower(), sim.run("return MageSuite.registry.PaladinMacros") is None and sim.run("return LISTENS('SPELLS_CHANGED')") is False and sim.run("return LISTENS('UPDATE_MACROS')") is False)
 
 print('\n%d passed, %d failed' % (passed, failed))
 sys.exit(1 if failed else 0)

@@ -16,6 +16,7 @@ move-folders:
   AddonSuite3000/WarlockStones: WarlockStones
   AddonSuite3000/PaladinSeals: PaladinSeals
   AddonSuite3000/PaladinReagents: PaladinReagents
+  AddonSuite3000/PaladinMacros: PaladinMacros
   AddonSuite3000/DungeonUpgrades: DungeonUpgrades
   AddonSuite3000/Tradecraft: Tradecraft
 

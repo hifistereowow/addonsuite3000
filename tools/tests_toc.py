@@ -64,7 +64,7 @@ F = {a: fields(text[a]) for a in T}
 
 # ---------------------------------------------------------------- A. the files
 check('A: every addon folder of the suite is in versions.json and the other way round', sorted(addons) == sorted(V['addons']), (sorted(addons), sorted(V['addons'])))
-check('A: 17 addons and the bundle info .toc', len(addons) == 17 and 'AddonSuite3000' in T and len(T) == 18, len(T))
+check('A: 18 addons and the bundle info .toc', len(addons) == 18 and 'AddonSuite3000' in T and len(T) == 19, len(T))
 bad = [a for a, p in T.items() if read(p).startswith(b'\xef\xbb\xbf') or b'\r' in read(p) or not read(p).endswith(b'\n')]
 check('A: UTF-8 without a BOM, plain line ends, a last line end', not bad, bad)
 bad = [a for a in T if ('Interface', '16001') not in F[a]]
@@ -109,7 +109,7 @@ bad = [(a, [v for k, v in F[a] if k == 'Group']) for a in others if [v for k, v 
 check('C: every other addon and the bundle info .toc has exactly one group line naming Addon Suite 3000 (MageSuite)', not bad, bad)
 check('C: the group names a folder that exists, with a .toc of the same name, spelled the same way', MAIN in os.listdir(ROOT) and os.path.isfile(ROOT + '/MageSuite/MageSuite.toc'))
 check('C: groups are not nested: the group\'s main addon is itself in no group', not any(k == 'Group' for k, _ in F[MAIN]))
-check('C: the 16 addons and the bundle info .toc are all in the group', len(others) == 17 and all(('Group', MAIN) in F[a] for a in others))
+check('C: the 17 addons and the bundle info .toc are all in the group', len(others) == 18 and all(('Group', MAIN) in F[a] for a in others))
 bad = [a for a in addons if a != MAIN and 'MageSuite' not in [x.strip() for x in dict(F[a]).get('OptionalDeps', '').split(',')]]
 check('C: each addon still names the suite as an optional dependency (so the suite loads first when it is there)', not bad, bad)
 bad = [(a, k) for a in T for k, v in F[a] if re.match(r'(dep|required)', k, re.I) and not k.lower().startswith('optional')]
@@ -145,7 +145,7 @@ check('D: the bundle info entry has the suite\'s icon', dict(F['AddonSuite3000']
 mm = re.search(r'icon:SetTexture\("Interface\\\\Icons\\\\([A-Za-z0-9_]+)"\)', read(ROOT + '/MageSuite/MageSuite.lua').decode('utf-8', 'ignore'))
 check('D: the main addon has the icon of the minimap button', bool(mm) and dict(F[MAIN])['IconTexture'].endswith('\\' + mm.group(1)), mm and mm.group(1))
 icons = [dict(F[a])['IconTexture'] for a in addons if a != MAIN]
-check('D: the sixteen addons below the suite have sixteen different icons', len(set(icons)) == 16, icons)
+check('D: the seventeen addons below the suite have seventeen different icons', len(set(icons)) == 17, icons)
 
 # ---------------------------------------------------------------- E. release.py
 spec = importlib.util.spec_from_file_location('release_mod', ROOT + '/release.py')

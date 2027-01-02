@@ -37,7 +37,7 @@ ICONS = {                                       # the icon next to the name in t
     "MageTrade": "INV_Misc_Food_73CinnamonRoll", "MageLibrary": "INV_Misc_Book_09", "MageReagents": "INV_Misc_Dust_02",
     "MagePortals": "Spell_Arcane_PortalStormWind", "DungeonUpgrades": "INV_Misc_Spyglass_03", "MageCamera": "INV_Misc_Eye_01",
     "WarlockDrain": "Spell_Shadow_LifeDrain02", "WarlockStones": "INV_Stone_04", "PaladinSeals": "Ability_ThunderBolt",
-    "PaladinReagents": "INV_Misc_SymbolofKings_01", "Tradecraft": "Trade_Engraving"}
+    "PaladinReagents": "INV_Misc_SymbolofKings_01", "PaladinMacros": "INV_Misc_Note_01", "Tradecraft": "Trade_Engraving"}
 LISTING = re.compile(r"^## (?:Category(?:-[A-Za-z]+)?|Group|IconTexture):.*\n?", re.M)
 
 def toc_path(a):
